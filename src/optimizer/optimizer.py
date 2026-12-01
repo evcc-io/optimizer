@@ -242,6 +242,7 @@ class BatteryConfig:
     p_a: float
     p_demand: Optional[List[float]] = None  # Minimum charge demand (Wh)
     s_goal: Optional[List[float]] = None  # Goal state of charge (Wh)
+    s_cap: Optional[List[float]] = None  # State of charge held below s_max at a step (Wh), 0 for none
     c_priority: int = 0
     c_active: bool = False  # Whether the device is charging at the start of the horizon
 
@@ -807,7 +808,10 @@ class Optimizer:
         # SOC is reached or max. charing will be forced until min SOC is reached.
         for i, bat in enumerate(self.batteries):
             for t in range(0, self.T):
-                self.problem += (self.variables['s_max_pen'][i][t] >= self.variables['s'][i][t] - bat.s_max)
+                # a cap lowers s_max for its step. It shares the penalty, so it outranks goals and
+                # grid limits like s_max does and a state already above it stays solvable
+                s_max = min(bat.s_max, bat.s_cap[t]) if bat.s_cap is not None and bat.s_cap[t] > 0 else bat.s_max
+                self.problem += (self.variables['s_max_pen'][i][t] >= self.variables['s'][i][t] - s_max)
                 self.problem += (self.variables['s_min_pen'][i][t] >= bat.s_min - self.variables['s'][i][t])
 
         # Constraint (3): Battery dynamics

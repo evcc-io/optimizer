@@ -220,6 +220,8 @@ def battery_line(bat, detail, i, labels, capacity, charged=0):
         facts.append('charging right now')
     facts += [f'charging goal {kwh(goal - bat["s_initial"]) + " kWh more" if unknown else pct(goal)} by {labels[t + 1]}'
               for t, goal in enumerate(bat.get('s_goal') or []) if goal > 0]
+    facts += [f'held at {kwh(cap - bat["s_initial"]) + " kWh more" if unknown else pct(cap)} until {labels[t + 1]}, the rest charges after'
+              for t, cap in enumerate(bat.get('s_cap') or []) if cap > 0]
     facts += [f'must charge {run}' for run in ranges(bat.get('p_demand'), labels)]
     return title, f'{kind} "{title}": ' + ', '.join(facts)
 
