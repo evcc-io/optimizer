@@ -64,6 +64,19 @@ def test_digest_names_no_level_for_a_vehicle_without_soc(payload):
     assert text.endswith('today 11:00 | 60 | 20.0 | 10.0 | 2.0 | 1.0 | 0.0/1.0 | 0.0/0.0/-')
 
 
+def test_digest_names_late_charging_once_per_run(payload):
+    payload['req']['batteries'][0].update({'d_max': 0, 's_cap': [6000, 6000, 6000, 0, 0], 's_goal': [0, 0, 0, 8000, 0]})
+    payload['details']['batteryDetails'][0] = {'title': 'Carport', 'type': 'vehicle', 'capacity': 10}
+    text = explain.digest(payload)
+    assert text.count('late charging') == 1
+    assert 'charging goal 80% by today 11:00, late charging: held at most 60% until today 10:45, the rest charges after' in text
+
+    # energy only for a vehicle without soc, never negative when it is already above the cap
+    payload['details']['batteryDetails'][0]['socUnknown'] = True
+    payload['req']['batteries'][0]['s_initial'] = 7000
+    assert 'late charging: held at most 0.0 kWh more until today 10:45' in explain.digest(payload)
+
+
 def test_digest_prices_without_subunit_in_the_currency(payload):
     payload['currency'] = 'HUF'
     assert 'today 10:00 | 15 | 0.300 | 0.100' in explain.digest(payload)
