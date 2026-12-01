@@ -191,6 +191,7 @@ battery_config_model = api.model('BatteryConfig', {
     's_initial': fields.Float(required=True, min=0, description='Initial state of charge (Wh)'),
     'p_demand': fields.List(fields.Float, required=False, description='Minimum charge demand per time step (Wh)'),
     's_goal': fields.List(fields.Float, required=False, description='Goal state of charge at each time step (Wh)'),
+    's_cap': fields.List(fields.Float, required=False, description='Maximum state of charge at each time step where below s_max (Wh), 0 for none'),
     'c_min': fields.Float(required=True, min=0, description='Minimum charge power (W)'),
     'c_max': fields.Float(required=True, min=0, description='Maximum charge power (W)'),
     'c_active': fields.Boolean(required=False, description='Whether the device is charging at the start of the time horizon.'),
@@ -309,6 +310,7 @@ class OptimizeCharging(Resource):
                     s_initial=bat_data['s_initial'],
                     p_demand=bat_data.get('p_demand'),
                     s_goal=bat_data.get('s_goal'),
+                    s_cap=bat_data.get('s_cap'),
                     c_min=bat_data['c_min'],
                     c_max=bat_data['c_max'],
                     c_active=bat_data.get('c_active', False),
@@ -349,10 +351,11 @@ class OptimizeCharging(Resource):
                 'p_N': len(time_series.p_N), 'p_E': len(time_series.p_E),
                 'p_demand': [len(bat.p_demand) for bat in batteries if bat.p_demand is not None],
                 's_goal': [len(bat.s_goal) for bat in batteries if bat.s_goal is not None],
+                's_cap': [len(bat.s_cap) for bat in batteries if bat.s_cap is not None],
             }
 
-            if len({*[v for k, v in lengths.items() if k not in ('p_demand', 's_goal')],
-                    *lengths['p_demand'], *lengths['s_goal']}) > 1:
+            if len({*[v for k, v in lengths.items() if k not in ('p_demand', 's_goal', 's_cap')],
+                    *lengths['p_demand'], *lengths['s_goal'], *lengths['s_cap']}) > 1:
                 api.abort(400, "All time series must have the same length", lengths=lengths)
 
             if lengths['dt'] == 0:

@@ -164,6 +164,9 @@ type BatteryConfig struct {
 	// PDemand Minimum charge demand per time step (Wh)
 	PDemand []float32 `json:"p_demand,omitempty"`
 
+	// SCap Maximum state of charge at the end of each time step (Wh) where it is below s_max, 0 for none. Holds charge back for later, e.g. to charge the rest of a goal right before departure. Soft like s_max: a state above it is penalized, not infeasible.
+	SCap []float32 `json:"s_cap,omitempty"`
+
 	// SCapacity The capacity at 100% SOC in Wh. If not specified s_capacity will be set to s_max.
 	// s_initial must be less or equal s_capacity, otherwise the optimization will return an error.
 	SCapacity float32 `json:"s_capacity,omitempty"`
