@@ -8,7 +8,7 @@ import pytest
 from optimizer.app import app
 
 # the stored case pins the early schedule, these pin that it is the field that moves it there
-DEPARTURE = json.loads(pathlib.Path('test_cases/029-departure-risk-charges-early.json').read_text())['request']
+DEPARTURE = json.loads(pathlib.Path('test_cases/031-departure-risk-charges-early.json').read_text())['request']
 
 
 def solve(request):
