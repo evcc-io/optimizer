@@ -269,6 +269,21 @@ optimization_result_model = api.model('OptimizationResult', {
 })
 
 
+def validate_batteries(batteries):
+    for i, bat in enumerate(batteries):
+        if bat.r_departure is not None and (min(bat.r_departure) < 0 or sum(bat.r_departure) > 1 + 1e-6):
+            api.abort(400, "r_departure must be probabilities summing to at most 1")
+
+        # contradictory limits came back as a bare Infeasible with nothing naming the battery:
+        # c_min above c_max can never charge, s_initial above s_capacity has no state to start from
+        if bat.c_min > bat.c_max:
+            api.abort(400, "Minimum charge power must not exceed maximum charge power",
+                      details={f'batteries.{i}.c_min': f'{bat.c_min} exceeds c_max {bat.c_max}'})
+        if bat.s_initial > bat.s_capacity:
+            api.abort(400, "Initial state of charge must not exceed capacity",
+                      details={f'batteries.{i}.s_initial': f'{bat.s_initial} exceeds s_capacity {bat.s_capacity}'})
+
+
 @ns.route('/charge-schedule')
 class OptimizeCharging(Resource):
     @api.expect(optimization_input_model, validate=True)
@@ -366,19 +381,7 @@ class OptimizeCharging(Resource):
             if lengths['dt'] == 0:
                 api.abort(400, "Time series must not be empty")
 
-            for bat in batteries:
-                if bat.r_departure is not None and (min(bat.r_departure) < 0 or sum(bat.r_departure) > 1 + 1e-6):
-                    api.abort(400, "r_departure must be probabilities summing to at most 1")
-
-            # contradictory limits came back as a bare Infeasible with nothing naming the battery:
-            # c_min above c_max can never charge, s_initial above s_capacity has no state to start from
-            for i, bat in enumerate(batteries):
-                if bat.c_min > bat.c_max:
-                    api.abort(400, "Minimum charge power must not exceed maximum charge power",
-                              details={f'batteries.{i}.c_min': f'{bat.c_min} exceeds c_max {bat.c_max}'})
-                if bat.s_initial > bat.s_capacity:
-                    api.abort(400, "Initial state of charge must not exceed capacity",
-                              details={f'batteries.{i}.s_initial': f'{bat.s_initial} exceeds s_capacity {bat.s_capacity}'})
+            validate_batteries(batteries)
 
         except BadRequest:
             raise
