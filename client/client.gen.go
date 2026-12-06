@@ -164,6 +164,13 @@ type BatteryConfig struct {
 	// PDemand Minimum charge demand per time step (Wh)
 	PDemand []float32 `json:"p_demand,omitempty"`
 
+	// RDeparture Probability that the device leaves during each time step, summing to at most 1. The remainder
+	// is the probability it stays past the horizon. p_a then values the state of charge the device
+	// is expected to leave with instead of the state at the end of the horizon, so a charge that may
+	// be cut short by the departure is worth less than one that is already in. Without it the device
+	// is assumed to stay.
+	RDeparture []float32 `json:"r_departure,omitempty"`
+
 	// SCap Maximum state of charge at the end of each time step (Wh) where it is below s_max, 0 for none. Holds charge back for later, e.g. to charge the rest of a goal right before departure. Soft like s_max: a state above it is penalized, not infeasible.
 	SCap []float32 `json:"s_cap,omitempty"`
 
