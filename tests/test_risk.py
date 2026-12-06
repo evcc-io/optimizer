@@ -28,18 +28,28 @@ def test_departure_probability_moves_the_charge_ahead_of_the_departure():
 
     # the cheapest hour is the last one, so without the risk the charge waits for it
     assert charging(solve(without)).argmax() == 3
-    # a 30 % chance of leaving in the first hour outweighs the 0.1 the wait would save
+    # an even chance of leaving in the first hour puts half the margin of the charge at stake,
+    # more than the cheaper last hour saves
     assert charging(solve(DEPARTURE)).argmax() == 0
 
 
-def test_departure_value_is_the_expected_state_of_charge():
-    result = solve(DEPARTURE)
-    bat = DEPARTURE['batteries'][0]
+def test_departure_value_is_the_expected_margin():
+    # a 30 % chance is not worth the dearer first hour: a vehicle that has left costs nothing either
+    request = copy.deepcopy(DEPARTURE)
+    bat = request['batteries'][0]
+    bat['r_departure'] = [0.3, 0, 0, 0]
+
+    result = solve(request)
+
+    assert charging(result).argmax() == 3
     soc = numpy.array(result['batteries'][0]['state_of_charge'])
     weights = numpy.array(bat['r_departure'], float)
     weights[-1] += 1 - weights.sum()
+    gone = numpy.concatenate(([0], numpy.cumsum(bat['r_departure'])[:-1]))
+    price = numpy.array(request['time_series']['p_N'])
     expected = ((soc - bat['s_initial']) * weights).sum() * bat['p_a'] \
-        - (numpy.array(result['grid_import']) * numpy.array(DEPARTURE['time_series']['p_N'])).sum()
+        - (numpy.array(result['grid_import']) * price).sum() \
+        + (charging(result) * gone * price).sum()
     assert numpy.isclose(result['objective_value'], expected)
 
 

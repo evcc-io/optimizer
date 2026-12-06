@@ -14,7 +14,7 @@
                 "d_max": 0,
                 "p_a": 0.00035,
                 "r_departure": [
-                    0.3,
+                    0.5,
                     0,
                     0,
                     0
@@ -58,7 +58,7 @@
     },
     "expected_response": {
         "status": "Optimal",
-        "objective_value": 0.1625000000000003,
+        "objective_value": 0.16940789540000017,
         "limit_violations": {
             "grid_import_limit_exceeded": false,
             "grid_export_limit_hit": false
@@ -69,7 +69,7 @@
                     5000.0,
                     0.0,
                     0.0,
-                    0.0
+                    263.15789
                 ],
                 "discharging_power": [
                     0.0,
@@ -81,7 +81,7 @@
                     4750.0,
                     4750.0,
                     4750.0,
-                    4750.0
+                    5000.0
                 ]
             }
         ],
@@ -89,7 +89,7 @@
             5000.0,
             0.0,
             0.0,
-            0.0
+            263.15789
         ],
         "grid_export": [
             0.0,

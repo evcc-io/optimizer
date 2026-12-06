@@ -417,6 +417,20 @@ class Optimizer:
         weights[-1] += 1 - weights.sum()
         return weights
 
+    def _absent_refund(self, bat: BatteryConfig) -> np.ndarray:
+        """
+        Per Wh charged in a step, the cost a device that has left before it does not cause: the chance
+        it is gone times the price of the energy. The grid balance charges every planned Wh in full.
+        The price is the export price where the forecast has surplus, the import price elsewhere.
+        """
+        if bat.r_departure is None:
+            return np.zeros(self.T)
+        gone = np.concatenate(([0.], np.cumsum(bat.r_departure)[:-1]))
+        # ponytail: a step with any surplus refunds at the export price, also for the part of the
+        # charge that needs the grid. Exact needs a second grid balance for the device being gone.
+        surplus = np.array(self.time_series.ft) > np.array(self.time_series.gt)
+        return gone * np.where(surplus, self.time_series.p_E, self.time_series.p_N)
+
     def _present(self, bat: BatteryConfig) -> np.ndarray:
         """
         1 for the steps the device may still be connected at the start of, 0 once it has certainly left
@@ -604,6 +618,9 @@ class Optimizer:
             for t, weight in enumerate(self._soc_value_weights(bat)):
                 if weight:
                     objective += self.variables['s'][i][t] * weight * bat.p_a
+            for t, refund in enumerate(self._absent_refund(bat)):
+                if refund:
+                    objective += self.variables['c'][i][t] * refund
 
         # charge for import power demand rate. The demand rate is applied to the maximum
         # power draw beyond the threshold within the time horizon.
@@ -1682,6 +1699,9 @@ class Optimizer:
             for t, weight in enumerate(self._soc_value_weights(bat)):
                 if weight:
                     clean_objective += (pulp.value(self.variables['s'][i][t]) - bat.s_initial) * weight * bat.p_a
+            for t, refund in enumerate(self._absent_refund(bat)):
+                if refund:
+                    clean_objective += pulp.value(self.variables['c'][i][t]) * refund
 
         # charge for import power demand rate. The demand rate is applied to the maximum
         # power draw beyond the threshold within the time horizon.
