@@ -60,7 +60,7 @@ def run(make, req, repeat):
         r = o.solve()
         best = min(best or 1e9, time.perf_counter() - started)
         res, opt = r, o
-    return {'t': best, 'res': res, 'rows': len(opt.problem.constraints), 'cols': len(opt.problem.variables())}
+    return {'t': best, 'res': res, 'rows': len(opt.problem.constraints()), 'cols': len(opt.problem.variables())}
 
 
 def charging(res):
