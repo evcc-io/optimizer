@@ -1,0 +1,22 @@
+name: Claude Issue Agent
+
+permissions: {}
+
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  agent:
+    name: Issue triage
+    permissions:
+      contents: write # push the fix branch (open-pr job only, the agent job reduces to read)
+      issues: write # add labels + comment analysis + close out-of-scope issues and duplicates
+      pull-requests: write # open the draft PR
+      actions: read
+    uses: ./.github/workflows/claude-issue-agent-run.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+      mode: triage
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
