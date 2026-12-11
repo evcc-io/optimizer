@@ -10,9 +10,9 @@ jobs:
   agent:
     name: Issue triage
     permissions:
-      contents: write # push the fix branch (open-pr job only, the agent job reduces to read)
-      issues: write # add labels + comment analysis + close out-of-scope issues and duplicates
-      pull-requests: write # open the draft PR
+      contents: read # explore the codebase; triage never opens a PR
+      issues: write # comment, then apply the validated label/type/close decision
+      pull-requests: write # the reusable job requests it, a caller may not grant less
       actions: read
     uses: ./.github/workflows/claude-issue-agent-run.yml
     with:

@@ -2,18 +2,19 @@ name: Claude Issue Agent (reusable)
 
 # Shared investigate + comment logic for issue triage and the on-demand /analyze
 # and /fix commands. Callers pass a mode:
-#   triage  - auto on issue open: close issues that belong to evcc and
-#             duplicates, otherwise investigate, comment, label, and optionally
-#             commit a fix that the workflow turns into a draft PR.
+#   triage  - auto on issue open: investigate and comment, then write a
+#             label/type/close decision that a later step validates and
+#             applies. Never edits code, never opens a PR.
 #   analyze - on-demand /analyze comment: investigate, comment, then resolve
 #             the invoking comment. No labels, no PRs.
-#   fix     - on-demand /fix comment: investigate, commit a fix that the
-#             workflow turns into a PR, comment, then resolve the invoking
-#             comment. No labels.
-# The agent never pushes and its job holds a read-only contents token: the
-# commit leaves as a patch artifact and the open-pr job pushes it to a
-# workflow-chosen branch from a fresh checkout, so neither issue text nor a
-# hook planted in the agent's checkout can steer a write token.
+#   fix     - on-demand /fix comment: investigate, edit files, comment, then
+#             resolve the invoking comment. The workflow turns the edits into
+#             a PR if the commenter has write access.
+# The agent runs no git and no gh mutation beyond its comment, and its job
+# holds a read-only contents token. A later step exports its edits as a patch
+# with hooks, fsmonitor and external diff disabled; the open-pr job applies it
+# on a fresh checkout, rejects protected paths, commits and pushes to a
+# workflow-chosen branch.
 on:
   workflow_call:
     inputs:
@@ -72,8 +73,11 @@ jobs:
         id: window
         run: echo "since=$(date -d '3 months ago' +%F)" >> "$GITHUB_OUTPUT"
 
-      - name: Exclude attachments
-        run: printf '.attachments/\n' >> .git/info/exclude
+      # .agent/ holds the triage decision and the fix PR text, never part of a patch
+      - name: Exclude agent files
+        run: |
+          printf '.attachments/\n.agent/\n' >> .git/info/exclude
+          mkdir -p .agent
 
       # the agent has no network access, so the workflow downloads attached
       # request/response JSON, logs and screenshots for it; anything else is dropped
@@ -119,18 +123,16 @@ jobs:
           allowed_non_write_users: '*'
           additional_permissions: |
             actions: read
-          # No mode may push or open a PR, the open-pr job does that. Triage and
-          # fix get Edit/Write + git add/commit/diff/status, analyze reads only.
-          # analyze/fix read their invoking comment with one exact gh api command
-          # (no wildcard, so the token cannot be used for arbitrary API calls).
-          # No mode may run Python: the request JSON comes from the issue and the
-          # agent can edit the code it would execute.
-          # Task is blocked in all modes so the agent can't offload work to a
-          # background sub-agent and exit before it returns. Writes (comment,
-          # label, close) start with this issue's number. Triage and analyze run
-          # on Sonnet, it spends less of the subscription quota; a maintainer's
-          # fix keeps the default model.
-          claude_args: ${{ inputs.mode == 'analyze' && format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue comment {2} --body:*),Bash(gh issue comment {2} --body-file:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh api repos/{0}/issues/comments/{1} --jq .body),Bash(git log:*)" --disallowed-tools "Task"', github.repository, inputs.comment_id, inputs.issue_number) || (inputs.mode == 'fix' && format('--allowed-tools "Read,Grep,Glob,Edit,Write,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue comment {2} --body:*),Bash(gh issue comment {2} --body-file:*),Bash(git add:*),Bash(git commit:*),Bash(git diff:*),Bash(git log:*),Bash(git status),Bash(gh api repos/{0}/issues/comments/{1} --jq .body)" --disallowed-tools "Task"', github.repository, inputs.comment_id, inputs.issue_number) || format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Edit,Write,Bash(gh label list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue edit {0} --add-label:*),Bash(gh issue edit {0} --type:*),Bash(gh issue close {0} --reason:*),Bash(gh issue comment {0} --body:*),Bash(gh issue comment {0} --body-file:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(git add:*),Bash(git commit:*),Bash(git diff:*),Bash(git log:*),Bash(git status)" --disallowed-tools "Task"', inputs.issue_number)) }}
+          # The only gh write the agent has is a comment on this issue. No mode
+          # runs git or Python: the request JSON comes from the issue and the
+          # agent could edit what it would execute. Triage may write .agent/
+          # only, fix may edit the tree, analyze reads only; .git/ is denied in
+          # every mode. analyze/fix read their invoking comment with one exact
+          # gh api command. Task is blocked so the agent can't offload work to a
+          # background sub-agent and exit before it returns. Triage and analyze
+          # run on Sonnet, it spends less of the subscription quota; a
+          # maintainer's fix keeps the default model.
+          claude_args: ${{ inputs.mode == 'analyze' && format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue comment {2} --body:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh api repos/{0}/issues/comments/{1} --jq .body)" --disallowed-tools "Task,Edit,Write,Bash(git:*)"', github.repository, inputs.comment_id, inputs.issue_number) || (inputs.mode == 'fix' && format('--allowed-tools "Read,Grep,Glob,Edit,Write,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue comment {2} --body:*),Bash(gh issue comment {2} --body-file:*),Bash(gh api repos/{0}/issues/comments/{1} --jq .body)" --disallowed-tools "Task,Edit(./.git/**),Write(./.git/**),Bash(git:*)"', github.repository, inputs.comment_id, inputs.issue_number) || format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Write(./.agent/**),Edit(./.agent/**),Bash(gh label list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue comment {0} --body:*),Bash(gh pr view:*),Bash(gh pr diff:*)" --disallowed-tools "Task,Edit(./.git/**),Write(./.git/**),Bash(git:*)"', inputs.issue_number)) }}
           prompt: |
             You are the issue triage, analysis and fix agent for the evcc optimizer
             repository. The optimizer computes cost optimal home energy schedules
@@ -180,9 +182,9 @@ jobs:
                  or the model lacks a capability. Name the constraints, variables
                  or objective terms involved, with paths.
                - UNCLEAR: you cannot tell from what was provided.
-               If a recent change looks like the cause, check it with
-               `git log --oneline -20 -- <affected paths>`, `gh pr view <number>`
-               and `gh pr diff <number>`. Only name a pull request as the cause
+               If a recent change looks like the cause, find it with
+               `gh pr list --state merged --limit 20 --search "<terms>"` and check
+               it with `gh pr view <number>` and `gh pr diff <number>`. Only name a pull request as the cause
                when its change is in the failing code path; a change that merely
                touches the same file is not enough.
                SIMILAR ISSUES: run one or two searches with the distinctive terms
@@ -205,10 +207,11 @@ jobs:
                the command, follow them; otherwise analyze/fix the issue/PR itself.
 
             2. COMMENT: Post ONE comment with
-               `gh issue comment ${{ inputs.issue_number }} --body "<text>"` (or
-               `--body-file <file>`, no other form is permitted). Be concise and
-               factual, never guess. Exception: in "triage" mode an issue closed in
-               step 0 or 2b gets its own closing comment, skip this step then.
+               `gh issue comment ${{ inputs.issue_number }} --body "<text>"` (in
+               "fix" mode also `--body-file <file>`, no other form is permitted).
+               Be concise and factual, never guess. Exception: in "triage" mode an
+               issue to be closed in step 0 or 2b gets its closing comment there
+               instead.
                - If you reached a high-certainty conclusion, post the result: a
                  short summary of the problem, the cause with the relevant time
                  steps and values from the request, the affected code (with paths),
@@ -230,97 +233,145 @@ jobs:
                in backticks. Always end the comment with:
                "🤖 Generated with [Claude Code](https://claude.com/claude-code)".
 
-            If MODE is "triage", first check scope, then close duplicates, label
-            and fix:
+            If MODE is "triage", you cannot label, set types or close yourself.
+            Write your decision to `.agent/decision.json` and the workflow
+            validates and applies it after you finish:
+            `{"labels": ["<label>", ...], "type": "Bug" or null, "close": "not planned", "duplicate" or null}`.
+            Omit what you do not decide. You cannot change code in triage mode.
 
             0. SCOPE: Do this after step 1, before step 2. The issue form says
                issues not about the model will be closed. If step 1 concluded EVCC
-               with high confidence, close the issue:
-               `gh issue close ${{ inputs.issue_number }} --reason "not planned" --comment "<text>"`
-               The text explains in two or three sentences why the plan is right
-               for the request as sent and which part of the request or of evcc's
-               handling looks wrong, asks the reporter to open an issue at
-               https://github.com/evcc-io/evcc/issues with that information, and
-               ends with the footer from step 2. Any doubt means: do not close,
-               comment as in step 2 instead. Never close when the issue already
-               carries a label or has a comment from anyone but the reporter and
-               github-actions: a maintainer has it. Re-read the issue with
-               `gh issue view ${{ inputs.issue_number }} --json labels,comments`
-               right before closing. Then STOP: no label, no type, no PR.
+               with high confidence, post a closing comment with
+               `gh issue comment ${{ inputs.issue_number }} --body "<text>"` and set
+               `"close": "not planned"`. The text explains in two or three
+               sentences why the plan is right for the request as sent and which
+               part of the request or of evcc's handling looks wrong, asks the
+               reporter to open an issue at https://github.com/evcc-io/evcc/issues
+               with that information, and ends with the footer from step 2. Any
+               doubt means: do not close, comment as in step 2 instead. Never
+               close when the issue already carries a label or has a comment from
+               anyone but the reporter and github-actions: a maintainer has it.
+               Then STOP: no labels, no type.
 
             2b. DUPLICATE: If, and only if, step 1 identified a DUPLICATE with high
-               confidence, close this issue instead of posting the step 2 comment:
-               `gh issue close ${{ inputs.issue_number }} --reason duplicate --comment "<text>"`
-               The text starts with `Duplicate of #<original>` on its own line,
-               says in one or two sentences why they are the same, asks the
-               reporter to continue in the original issue (and to add their
-               request there if it adds information), and ends with the footer
-               from step 2. Same guards as step 0. Then STOP.
+               confidence, post a closing comment instead of the step 2 comment and
+               set `"close": "duplicate"`. The text starts with
+               `Duplicate of #<original>` on its own line, says in one or two
+               sentences why they are the same, asks the reporter to continue in
+               the original issue (and to add their request there if it adds
+               information), and ends with the footer from step 2. Same guards as
+               step 0. Then STOP.
 
-            3. LABEL: Apply labels only from the repository's existing labels
-               (`gh label list`), spelled exactly as listed, never create one, with
-               `gh issue edit ${{ inputs.issue_number }} --add-label <label>`.
-               Skip labeling if the issue already carries any label.
+            3. LABEL: Choose labels only from the repository's existing labels
+               (`gh label list`), spelled exactly as listed. Choose none if the
+               issue already carries any label.
                - `enhancement` for a missing model capability, `question` when
                  the report is a question or nothing else fits.
-               - Set the issue type Bug
-                 (`gh issue edit ${{ inputs.issue_number }} --type Bug`) only when
-                 you confirmed against the code that the plan is wrong for the
-                 request and your comment states that cause without asking the
-                 reporter anything. Never apply a `bug` label. Default away from Bug.
+               - Set `"type": "Bug"` only when you confirmed against the code that
+                 the plan is wrong for the request and your comment states that
+                 cause without asking the reporter anything. Never choose a `bug`
+                 label. Default away from Bug.
                - If your step 2 comment contains ANY question to the reporter, add
                  `waiting for feedback` and do NOT set type Bug.
 
-            4. FIX (only if applicable): Only attempt when the issue is a
-               clearly-scoped, low-risk bug with an obvious fix. If it needs design
-               discussion, touches the objective weighting, spans many files, or
-               the cause is uncertain, commit nothing. When you do fix, follow HOW
-               TO FIX below; the workflow opens the PR as a draft.
+            If MODE is "fix":
 
-            If MODE is "fix", do the following instead of step 3/4 above:
-
-            5. FIX: A maintainer explicitly asked for a fix via `/fix`. Implement it
-               following HOW TO FIX below; the workflow opens the PR ready for
-               review. If the fix needs design discussion or you cannot determine
-               the correct change with confidence, commit nothing and explain why
-               in your step 2 comment instead.
-
-            HOW TO FIX: You cannot push, open a pull request, or run tests; the
-            workflow opens the PR from your commit on a branch it names itself,
-            and CI runs the tests there.
-            - make the minimal change on the checked-out branch, do not create or
-              switch branches. Respect the domain rules in AGENTS.md.
-            - when the issue has a request JSON that shows the defect, add it as a
-              data driven case in `test_cases/` as AGENTS.md describes, without an
-              `expected_response` you cannot compute, and say so in the commit body.
-            - keep lines within 160 characters and imports sorted (ruff `I`).
-            - commit it as ONE commit with a conventional commit subject (`fix: ...`).
-              Do NOT add a Co-Authored-By trailer.
-            - the commit subject becomes the PR title. The commit body becomes the
-              PR body: start it with `fixes #${{ inputs.issue_number }}`, the
-              workflow appends the footer.
+            5. FIX: A maintainer explicitly asked for a fix via `/fix`. Edit the
+               files; you cannot run git, push, open a pull request, or run tests.
+               The workflow commits your edits, opens the PR on a branch it names
+               itself, and CI runs the tests there. If the fix needs design
+               discussion or you cannot determine the correct change with
+               confidence, change nothing and explain why in your step 2 comment.
+               - make the minimal change. Respect the domain rules in AGENTS.md.
+                 Do not touch `.github/`, dependency or lock files, the Makefile,
+                 Dockerfile, `tools/` or `infra/`: the workflow rejects such fixes.
+               - when the issue has a request JSON that shows the defect, add it
+                 as a data driven case in `test_cases/` as AGENTS.md describes,
+                 without an `expected_response` you cannot compute, and say so in
+                 the PR body.
+               - keep lines within 160 characters and imports sorted (ruff `I`).
+               - write the PR text to `.agent/pr.md`: first line a conventional
+                 commit subject (`fix: ...`), it becomes the commit subject and PR
+                 title; then a blank line and the body, starting with
+                 `fixes #${{ inputs.issue_number }}`. The workflow appends the
+                 footer.
+               Do NOT label or edit issue metadata.
 
             If MODE is "analyze", do NOT label, edit, or open PRs.
-            If MODE is "fix", do NOT label or edit issue metadata.
 
             Do not minimize or otherwise touch the invoking comment, the workflow
             resolves it once you are done.
 
-            Follow the repository's AGENTS.md conventions for commit style. Do not
-            touch unrelated files.
+            Follow the repository's AGENTS.md conventions. Do not touch unrelated
+            files.
 
-      # git runs in the agent-touched checkout here, but with the read-only token
-      - name: Export fix
-        id: fix
-        if: inputs.mode != 'analyze'
+      # Validates the agent's decision and applies it with fixed arguments: labels
+      # must exist, type and close reason come from a fixed set, and nothing is
+      # applied once a maintainer has labeled or commented on the issue.
+      - name: Apply triage decision
+        if: inputs.mode == 'triage'
         env:
-          BASE: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ inputs.issue_number }}
         run: |
-          if [ "$(git rev-parse HEAD)" = "$BASE" ]; then
-            echo "no fix committed"
+          f=.agent/decision.json
+          if [ ! -f "$f" ]; then
+            echo "no decision"
             exit 0
           fi
-          git format-patch --stdout "$BASE" > "$RUNNER_TEMP/fix.patch"
+          jq -e 'type == "object"' "$f" > /dev/null
+
+          issue=$(gh issue view "$ISSUE" --json author,labels,comments)
+          taken=$(jq '.author.login as $a | (.labels | length)
+            + ([.comments[] | select(.author.login != $a and (.author.login | test("^github-actions(\\[bot\\])?$") | not))] | length)' <<< "$issue")
+          if [ "$taken" -gt 0 ]; then
+            echo "a maintainer has the issue, applying nothing"
+            exit 0
+          fi
+
+          existing=$(gh label list --limit 500 --json name --jq '.[].name')
+          jq -r '(.labels // []) | if type == "array" then .[:3][] else empty end | strings' "$f" \
+            | while IFS= read -r l; do
+                if [ "$l" != bug ] && grep -Fxq -- "$l" <<< "$existing"; then
+                  gh issue edit "$ISSUE" --add-label "$l"
+                else
+                  echo "::warning::ignoring a label that is not allowed"
+                fi
+              done
+
+          case $(jq -r '.type // "" | strings' "$f") in
+            "") ;;
+            Bug) gh issue edit "$ISSUE" --type Bug ;;
+            *) echo "::warning::ignoring a type that is not allowed" ;;
+          esac
+
+          case $(jq -r '.close // "" | strings' "$f") in
+            "") ;;
+            duplicate) gh issue close "$ISSUE" --reason duplicate ;;
+            "not planned") gh issue close "$ISSUE" --reason "not planned" ;;
+            *) echo "::warning::ignoring a close reason that is not allowed" ;;
+          esac
+
+      # git runs in the agent-touched checkout here, with the read-only token and
+      # with hooks, fsmonitor and external diff disabled; .git/ was denied to the
+      # agent as well
+      - name: Export fix
+        id: fix
+        if: inputs.mode == 'fix'
+        run: |
+          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c diff.external= "$@"; }
+          g add -A -- . ':(exclude).agent' ':(exclude).attachments'
+          if g diff --cached --quiet; then
+            echo "no fix"
+            exit 0
+          fi
+          if [ ! -s .agent/pr.md ]; then
+            echo "::error::fix without .agent/pr.md"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/fix"
+          g diff --cached --binary --no-ext-diff --no-textconv > "$RUNNER_TEMP/fix/fix.patch"
+          cp .agent/pr.md "$RUNNER_TEMP/fix/pr.md"
           echo "found=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload fix
@@ -328,7 +379,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fix-${{ inputs.issue_number }}
-          path: ${{ runner.temp }}/fix.patch
+          path: ${{ runner.temp }}/fix
 
       # the agent posts its result as a comment, so the command has been answered
       # whatever that result was. only a failed run leaves it open
@@ -342,18 +393,29 @@ jobs:
             mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:RESOLVED}){minimizedComment{isMinimized}}}'
 
   # Fresh checkout with the write token: nothing the agent touched runs here,
-  # and branch, base and repository are fixed below, not by the agent. A
-  # GITHUB_TOKEN push raises no pull_request run, so CI starts once a human
-  # touches the branch. A second run for the same issue fails on the existing
-  # branch.
+  # and branch, base and repository are fixed below, not by the agent. Only a
+  # /fix by a commenter with write access opens a PR. A GITHUB_TOKEN push raises
+  # no pull_request run, so CI starts once a human touches the branch. A second
+  # run for the same issue fails on the existing branch.
   open-pr:
     name: Open pull request
     needs: run
-    if: needs.run.outputs.fix == 'true'
+    if: inputs.mode == 'fix' && needs.run.outputs.fix == 'true'
     runs-on: ubuntu-latest
     # no permissions block: declaring write here would fail analyze callers that
     # only grant read, even though this job never runs for them
     steps:
+      - name: Check commenter permission
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.event.comment.user.login }}
+        run: |
+          perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" --jq .permission)
+          case $perm in
+            admin | maintain | write) ;;
+            *) echo "::error::$ACTOR has no write access ($perm), not opening a PR"; exit 1 ;;
+          esac
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -361,32 +423,36 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: fix-${{ inputs.issue_number }}
-          path: ${{ runner.temp }}
+          path: ${{ runner.temp }}/fix
 
       - name: Push branch and open pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BASE: ${{ github.sha }}
           BRANCH: agent/issue-${{ inputs.issue_number }}
           ISSUE: ${{ inputs.issue_number }}
-          MODE: ${{ inputs.mode }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git am "$RUNNER_TEMP/fix.patch"
-          if ! git diff --quiet --ignore-submodules=none "$BASE" HEAD -- .github; then
-            echo "::error::agent changed workflow files"
+          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c diff.external= "$@"; }
+          g apply --index "$RUNNER_TEMP/fix/fix.patch"
+
+          # workflows, dependencies and build or deploy scripts stay human-only
+          blocked=$(g diff --cached --no-renames --name-only -z | tr '\0' '\n' \
+            | grep -E '^(\.github/|tools/|infra/|go\.mod$|go\.sum$|pyproject\.toml$|uv\.lock$|\.python-version$|Makefile$|Dockerfile$|\.dockerignore$|fly\.toml$)' || true)
+          if [ -n "$blocked" ]; then
+            echo "::error::agent patch touches protected files:"
+            printf '%s\n' "$blocked"
             exit 1
           fi
-          git push origin "HEAD:refs/heads/$BRANCH"
 
-          args=(--base main --head "$BRANCH"
-            --title "$(git log -1 --format=%s)"
-            --body "$(git log -1 --format=%b)"$'\n\n'"🤖 Generated with [Claude Code](https://claude.com/claude-code)")
-          if [ "$MODE" = triage ]; then
-            args+=(--draft)
-          fi
-          # carry the triaged issue labels over, plus `bug` for issues of type Bug
+          title=$(head -n 1 "$RUNNER_TEMP/fix/pr.md" | tr -d '\r' | cut -c 1-120)
+          body=$(tail -n +2 "$RUNNER_TEMP/fix/pr.md")
+          if [ -z "$title" ]; then title="fix: issue #$ISSUE"; fi
+          g -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -F - <<< "$title"$'\n'"$body"
+          g push origin "HEAD:refs/heads/$BRANCH"
+
+          args=(--base main --head "$BRANCH" --title "$title"
+            --body "$body"$'\n\n'"🤖 Generated with [Claude Code](https://claude.com/claude-code)")
+          # carry the issue labels over, plus `bug` for issues of type Bug
           mapfile -t labels < <(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" \
             --jq '[.labels[].name] + (if .type.name == "Bug" then ["bug"] else [] end) | unique | .[]')
           for l in "${labels[@]}"; do args+=(--label "$l"); done
