@@ -110,9 +110,14 @@ jobs:
               done
           ls -la
 
+      - name: Setup Bun
+        id: bun
+        uses: ./.github/actions/setup-bun
+
       - name: Run Claude
         uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
         with:
+          path_to_bun_executable: ${{ steps.bun.outputs.path }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           # surface the underlying API error when a run fails on the first turn
@@ -132,7 +137,7 @@ jobs:
           # background sub-agent and exit before it returns. Triage and analyze
           # run on Sonnet, it spends less of the subscription quota; a
           # maintainer's fix keeps the default model.
-          claude_args: ${{ inputs.mode == 'analyze' && format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue comment {2} --body:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh api repos/{0}/issues/comments/{1} --jq .body)" --disallowed-tools "Task,Edit,Write,Bash(git:*)"', github.repository, inputs.comment_id, inputs.issue_number) || (inputs.mode == 'fix' && format('--allowed-tools "Read,Grep,Glob,Edit,Write,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue comment {2} --body:*),Bash(gh issue comment {2} --body-file:*),Bash(gh api repos/{0}/issues/comments/{1} --jq .body)" --disallowed-tools "Task,Edit(./.git/**),Write(./.git/**),Bash(git:*)"', github.repository, inputs.comment_id, inputs.issue_number) || format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Write(./.agent/**),Edit(./.agent/**),Bash(gh label list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue comment {0} --body:*),Bash(gh pr view:*),Bash(gh pr diff:*)" --disallowed-tools "Task,Edit(./.git/**),Write(./.git/**),Bash(git:*)"', inputs.issue_number)) }}
+          claude_args: ${{ inputs.mode == 'analyze' && format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue comment {2} --body:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh api repos/{0}/issues/comments/{1} --jq .body)" --disallowed-tools "Task,Edit,Write,Bash(git:*)"', github.repository, inputs.comment_id, inputs.issue_number) || (inputs.mode == 'fix' && format('--allowed-tools "Read,Grep,Glob,Edit(./**),Write(./**),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue comment {2} --body:*),Bash(gh issue comment {2} --body-file:*),Bash(gh api repos/{0}/issues/comments/{1} --jq .body)" --disallowed-tools "Task,Edit(./.git/**),Write(./.git/**),Edit(//tmp/**),Write(//tmp/**),Edit(//home/runner/work/_temp/**),Write(//home/runner/work/_temp/**),Edit(//home/runner/work/_actions/**),Write(//home/runner/work/_actions/**),Bash(git:*)"', github.repository, inputs.comment_id, inputs.issue_number) || format('--model claude-sonnet-5-5 --allowed-tools "Read,Grep,Glob,Write(./.agent/decision.json),Bash(gh label list:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh issue comment {0} --body:*),Bash(gh pr view:*),Bash(gh pr diff:*)" --disallowed-tools "Task,Edit(./.git/**),Write(./.git/**),Bash(git:*)"', inputs.issue_number)) }}
           prompt: |
             You are the issue triage, analysis and fix agent for the evcc optimizer
             repository. The optimizer computes cost optimal home energy schedules
@@ -352,34 +357,26 @@ jobs:
             *) echo "::warning::ignoring a close reason that is not allowed" ;;
           esac
 
-      # git runs in the agent-touched checkout here, with the read-only token and
-      # with hooks, fsmonitor and external diff disabled; .git/ was denied to the
-      # agent as well
-      - name: Export fix
+      # the working tree only, no .git: the export job diffs it on a fresh
+      # checkout, so nothing the agent wrote runs next to a token
+      - name: Pack working tree
         id: fix
         if: inputs.mode == 'fix'
         run: |
-          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c diff.external= "$@"; }
-          g add -A -- . ':(exclude).agent' ':(exclude).attachments'
-          if g diff --cached --quiet; then
+          if [ ! -s .agent/pr.md ]; then
             echo "no fix"
             exit 0
           fi
-          if [ ! -s .agent/pr.md ]; then
-            echo "::error::fix without .agent/pr.md"
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/fix"
-          g diff --cached --binary --no-ext-diff --no-textconv > "$RUNNER_TEMP/fix/fix.patch"
-          cp .agent/pr.md "$RUNNER_TEMP/fix/pr.md"
+          tar --exclude=.git --exclude=./.attachments -czf "$RUNNER_TEMP/tree.tgz" .
           echo "found=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload fix
+      - name: Upload working tree
         if: steps.fix.outputs.found == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: fix-${{ inputs.issue_number }}
-          path: ${{ runner.temp }}/fix
+          name: tree-${{ inputs.issue_number }}
+          path: ${{ runner.temp }}/tree.tgz
+          retention-days: 1
 
       # the agent posts its result as a comment, so the command has been answered
       # whatever that result was. only a failed run leaves it open
@@ -392,15 +389,74 @@ jobs:
           gh api graphql -f id="$NODE_ID" -f query='
             mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:RESOLVED}){minimizedComment{isMinimized}}}'
 
-  # Fresh checkout with the write token: nothing the agent touched runs here,
-  # and branch, base and repository are fixed below, not by the agent. Only a
-  # /fix by a commenter with write access opens a PR. A GITHUB_TOKEN push raises
-  # no pull_request run, so CI starts once a human touches the branch. A second
-  # run for the same issue fails on the existing branch.
-  open-pr:
-    name: Open pull request
+  # Builds the patch from the agent's tree on a fresh checkout with a read-only
+  # token that is not persisted. Global, system and attributes config are off,
+  # and a tree carrying any .gitattributes is rejected, so no filter or diff
+  # driver from the agent applies.
+  export:
+    name: Export fix
     needs: run
     if: inputs.mode == 'fix' && needs.run.outputs.fix == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download working tree
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: tree-${{ inputs.issue_number }}
+          path: ${{ runner.temp }}
+
+      - name: Build patch
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: "1"
+        run: |
+          set -euo pipefail
+          HOME=$(mktemp -d)
+          export HOME
+          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.attributesFile=/dev/null -c diff.external= -c core.quotePath=false "$@"; }
+          tree="$RUNNER_TEMP/tree"
+          mkdir "$tree"
+          tar -xzf "$RUNNER_TEMP/tree.tgz" -C "$tree" --no-same-owner --no-same-permissions
+          if [ -n "$(find "$tree" -name .gitattributes -print -quit)" ]; then
+            echo "::error::agent tree contains .gitattributes"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/fix"
+          mv "$tree/.agent/pr.md" "$RUNNER_TEMP/fix/pr.md"
+          rm -rf "$tree/.agent"
+
+          # replace the checkout's files by the agent's tree, keeping .git
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$tree/." .
+          g add -A
+          g diff --cached --binary --no-renames --no-ext-diff --no-textconv > "$RUNNER_TEMP/fix/fix.patch"
+          if [ ! -s "$RUNNER_TEMP/fix/fix.patch" ]; then
+            echo "::error::agent wrote a PR text but changed no file"
+            exit 1
+          fi
+
+      - name: Upload fix
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fix-${{ inputs.issue_number }}
+          path: ${{ runner.temp }}/fix
+          retention-days: 1
+
+  # Fresh checkout with the write token, branch, base and repository fixed
+  # below. Only a /fix by a commenter with write access opens a PR. A
+  # GITHUB_TOKEN push raises no pull_request run, so CI starts once a human
+  # touches the branch. A second run for the same issue fails on the existing
+  # branch.
+  open-pr:
+    name: Open pull request
+    needs: export
     runs-on: ubuntu-latest
     # no permissions block: declaring write here would fail analyze callers that
     # only grant read, even though this job never runs for them
@@ -410,6 +466,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.event.comment.user.login }}
         run: |
+          set -euo pipefail
           perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" --jq .permission)
           case $perm in
             admin | maintain | write) ;;
@@ -430,18 +487,33 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH: agent/issue-${{ inputs.issue_number }}
           ISSUE: ${{ inputs.issue_number }}
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: "1"
         run: |
-          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c diff.external= "$@"; }
-          g apply --index "$RUNNER_TEMP/fix/fix.patch"
+          set -euo pipefail
+          HOME=$(mktemp -d)
+          export HOME
+          g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.attributesFile=/dev/null -c diff.external= -c core.quotePath=false "$@"; }
+          patch="$RUNNER_TEMP/fix/fix.patch"
 
-          # workflows, dependencies and build or deploy scripts stay human-only
-          blocked=$(g diff --cached --no-renames --name-only -z | tr '\0' '\n' \
-            | grep -E '^(\.github/|tools/|infra/|go\.mod$|go\.sum$|pyproject\.toml$|uv\.lock$|\.python-version$|Makefile$|Dockerfile$|\.dockerignore$|fly\.toml$)' || true)
-          if [ -n "$blocked" ]; then
-            echo "::error::agent patch touches protected files:"
-            printf '%s\n' "$blocked"
-            exit 1
-          fi
+          # workflows, git metadata, dependencies and build or deploy scripts stay human-only
+          check() {
+            local paths
+            paths=$(tr '\0' '\n')
+            if [ -z "$paths" ]; then
+              echo "::error::no paths read from a non-empty patch"
+              exit 1
+            fi
+            if grep -E '(^|/)\.git(attributes|modules|ignore)?(/|$)|^(\.github/|tools/|infra/)|^(go\.mod|go\.sum|pyproject\.toml|uv\.lock|\.python-version|Makefile|Dockerfile|\.dockerignore|fly\.toml)$' <<< "$paths"; then
+              echo "::error::agent patch touches protected files, listed above"
+              exit 1
+            fi
+          }
+
+          [ -s "$patch" ]
+          g apply --numstat -z "$patch" | tr '\0' '\n' | cut -f 3- | tr '\n' '\0' | check
+          g apply --index "$patch"
+          g diff --cached --no-renames --name-only -z | check
 
           title=$(head -n 1 "$RUNNER_TEMP/fix/pr.md" | tr -d '\r' | cut -c 1-120)
           body=$(tail -n +2 "$RUNNER_TEMP/fix/pr.md")
