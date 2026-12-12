@@ -351,6 +351,9 @@ type OptimizationResult struct {
 	// Feasible, null otherwise.
 	ObjectiveValue float32 `json:"objective_value,omitempty"`
 
+	// SolarCurtailed Solar generation curtailed at each time step (Wh), empty if the request has no ft_min
+	SolarCurtailed []float32 `json:"solar_curtailed,omitempty"`
+
 	// Status Optimization solver status:
 	// - Optimal: Problem solved to proven optimality
 	// - Feasible: A schedule was found but the solver stopped before proving it optimal,
@@ -416,13 +419,16 @@ type TimeSeries struct {
 	// Ft Forecasted energy generation (e.g., solar PV) at each time step (Wh)
 	Ft []float32 `json:"ft"`
 
+	// FtMin Lowest solar generation curtailment can reach at each time step (Wh), 0 where all solar can be switched off. A value above ft is taken as ft. Omitted, solar is fixed at the forecast. The optimizer curtails only where that pays, for example at a negative import or export price.
+	FtMin []float32 `json:"ft_min,omitempty"`
+
 	// Gt Household energy demand at each time step (Wh)
 	Gt []float32 `json:"gt"`
 
-	// PE Grid export remuneration per Wh at each time step (currency units/Wh)
+	// PE Grid export remuneration per Wh at each time step (currency units/Wh), negative where feeding in costs
 	PE []float32 `json:"p_E"`
 
-	// PN Grid import price per Wh at each time step (currency units/Wh)
+	// PN Grid import price per Wh at each time step (currency units/Wh), negative where drawing from the grid pays
 	PN []float32 `json:"p_N"`
 }
 
