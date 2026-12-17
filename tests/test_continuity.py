@@ -306,6 +306,8 @@ def test_failed_polish_restores_incumbent(monkeypatch: pytest.MonkeyPatch, outco
 
     assert {var: var.varValue for var in model.problem.variables()} == solution
     assert model.stats == stats
+    if outcome == 'off_rows':
+        assert model.continuity_stage == 'MILP Optimal off rows'
 
 
 def test_polish_does_not_upgrade_feasible_status(monkeypatch: pytest.MonkeyPatch):

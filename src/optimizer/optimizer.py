@@ -1308,8 +1308,11 @@ class Optimizer:
             # the copy solved, the model answers: take the candidate's schedule over by name
             for var in self.problem.variables():
                 var.varValue = mirror[var.name].varValue
-            # Check the base rows at the same tolerance as the other stages before replacing a feasible schedule.
+            # CBC can report Optimal with a schedule that breaks the rows (#159); the final check
+            # would then drop the whole schedule, so keep the incumbent instead
             if not self._is_integral() or not self._is_feasible():
+                if self._is_integral():
+                    self.continuity_stage = 'MILP ' + stats.status_str + ' off rows'
                 return
             after = count_starts()
             improved = (pulp.value(self.cost_objective) >= cost - 2 * CONTINUITY_TOLERANCE
