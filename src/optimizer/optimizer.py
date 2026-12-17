@@ -1308,11 +1308,12 @@ class Optimizer:
             # the copy solved, the model answers: take the candidate's schedule over by name
             for var in self.problem.variables():
                 var.varValue = mirror[var.name].varValue
-            if not self._is_integral():
+            # CBC can report Optimal with a schedule that breaks the rows (#159); the final check
+            # would then drop the whole schedule, so keep the incumbent instead
+            if not self._is_integral() or not self._is_feasible():
+                if self._is_integral():
+                    self.continuity_stage = 'MILP ' + stats.status_str + ' off rows'
                 return
-            # CBC writes its solution with 8 significant digits, so a balance row over a 40 kWh
-            # SOC comes back off by up to 1e-3 and candidate.valid(1e-5) rejects every candidate
-            # (#146). CBC already held the model rows; only the bounds added here need checking.
             after = count_starts()
             improved = (pulp.value(self.cost_objective) >= cost - 2 * CONTINUITY_TOLERANCE
                         and (preferred is None

@@ -275,15 +275,15 @@ def test_expired_deadline_keeps_incumbent(monkeypatch: pytest.MonkeyPatch):
     assert {var: var.varValue for var in model.problem.variables()} == solution
 
 
-@pytest.mark.parametrize('outcome', ['infeasible', 'fractional', 'error', 'invalid'])
-def test_failed_polish_restores_incumbent(monkeypatch: pytest.MonkeyPatch, outcome: Literal['infeasible', 'fractional', 'error', 'invalid']):
+@pytest.mark.parametrize('outcome', ['infeasible', 'fractional', 'error', 'invalid', 'off_rows'])
+def test_failed_polish_restores_incumbent(monkeypatch: pytest.MonkeyPatch, outcome: Literal['infeasible', 'fractional', 'error', 'invalid', 'off_rows']):
     model = fragmented_model(monkeypatch)
     solution = {var: var.varValue for var in model.problem.variables()}
     stats = model.stats
 
     def failed_solve(candidate: pulp.LpProblem, *args, **kwargs):
         for var in candidate.variables():
-            var.varValue = 0.3 if var.cat == pulp.LpInteger else 0
+            var.varValue = 0.3 if var.cat == pulp.LpInteger and outcome != 'off_rows' else 0
         match outcome:
             case 'error':
                 raise pulp.PulpSolverError('CBC unavailable')
@@ -291,6 +291,10 @@ def test_failed_polish_restores_incumbent(monkeypatch: pytest.MonkeyPatch, outco
                 return pulp.LpSolveStats(status=pulp.LpSolveStatus.Infeasible, has_solution=False)
             case 'fractional':
                 return pulp.LpSolveStats(status=pulp.LpSolveStatus.TimeLimit, has_solution=True)
+            case 'off_rows':
+                # No starts and no cost, but the final SoC cannot rise without charging.
+                candidate.variablesDict()[model.variables['s'][0][-1].name].varValue = 1500
+                return pulp.LpSolveStats(status=pulp.LpSolveStatus.Optimal, has_solution=True)
             case 'invalid':
                 return pulp.LpSolveStats(status=pulp.LpSolveStatus.Optimal, has_solution=True)
             case _:
@@ -302,6 +306,8 @@ def test_failed_polish_restores_incumbent(monkeypatch: pytest.MonkeyPatch, outco
 
     assert {var: var.varValue for var in model.problem.variables()} == solution
     assert model.stats == stats
+    if outcome == 'off_rows':
+        assert model.continuity_stage == 'MILP Optimal off rows'
 
 
 def test_polish_does_not_upgrade_feasible_status(monkeypatch: pytest.MonkeyPatch):
