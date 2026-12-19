@@ -65,6 +65,8 @@ short, the goal is missed on purpose: say late charging is the reason. A level a
 - "No grid charging" means it may only charge in slots where the house exports, so only from surplus solar. A \
 home battery that does not discharge into the grid may only discharge in slots where the house imports. Vehicles \
 never discharge. Nothing charges and discharges in the same slot.
+- "May charge from the grid with up to" a power caps what it takes from the grid in a slot. Surplus solar left \
+after the household load charges on top, up to its charge power.
 - Ties: among plans of exactly the same cost, the preference decides: fill battery first means storing surplus \
 before exporting it, the earlier the better; batteries discharge before the house imports; and a peak preference \
 spreads charging to keep the highest grid power low. Preferences never cost money.
@@ -218,6 +220,8 @@ def battery_line(bat, detail, i, labels, capacity, charged=0):
         f"discharges up to {kwh(bat['d_max'])} kW" if bat['d_max'] > 0 else 'never discharges',
         'may charge from the grid' if bat.get('charge_from_grid') else 'no grid charging, only surplus solar',
     ]
+    if bat.get('charge_from_grid') and bat.get('c_max_imp') is not None and bat['c_max_imp'] < bat['c_max']:
+        facts[-1] += f" with up to {kwh(bat['c_max_imp'])} kW"
     if bat['d_max'] > 0:
         facts.append('may discharge into the grid' if bat.get('discharge_to_grid') else 'does not discharge into the grid')
     if bat.get('c_active'):

@@ -894,10 +894,12 @@ class Optimizer:
                 for t in self.time_steps:
                     if bat.p_demand[t] > 0:
                         # clip requested charging power to max charging power if needed
-                        # shortcut: a battery with c_max_imp is asked for its grid share only, the
-                        # demand does not pull surplus above it. Model the bound once such a request shows up
-                        c_max = bat.c_max_grid if i in self.variables['c_sur'] else bat.c_max
-                        p_demand = min(c_max * self.time_series.dt[t] / 3600., bat.p_demand[t])
+                        # a battery with c_max_imp is asked for its grid share plus the surplus of the step
+                        c_max = bat.c_max * self.time_series.dt[t] / 3600.
+                        if i in self.variables['c_sur']:
+                            c_max = min(c_max, bat.c_max_grid * self.time_series.dt[t] / 3600.
+                                        + max(self.time_series.ft[t] - self.time_series.gt[t], 0))
+                        p_demand = min(c_max, bat.p_demand[t])
 
                         # introduce z_p_demand to become only 1 if s_max is almost reached and the
                         # charging with c_min would stop before the end of the time slot

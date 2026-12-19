@@ -66,6 +66,15 @@ def test_c_max_imp_holds_when_import_exceeds_its_limit(grid):
     assert max(charge) <= C_MAX_IMP + 1
 
 
+def test_charge_demand_of_a_capped_battery_pulls_the_surplus():
+    # exporting pays more than storing, only the demand makes the battery charge
+    request = with_c_max_imp()
+    request['batteries'][0].update({'p_a': 0, 'p_demand': [C_MAX] + [0] * (T - 1)})
+    request['time_series'].update({'ft': [12000.] + [0] * (T - 1), 'p_N': [0.5e-3] * T, 'p_E': [0.4e-3] * T})
+    charge = solve(request)
+    assert charge[0] == pytest.approx(C_MAX, abs=1)
+
+
 def test_c_max_imp_above_c_max_is_ignored():
     charge = solve(with_c_max_imp(c_max_imp=2 * C_MAX))
     assert charge[0] == pytest.approx(C_MAX, abs=1)
