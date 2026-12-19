@@ -61,3 +61,45 @@ def test_c_max_imp_keeps_c_max_for_surplus():
 def test_c_max_imp_above_c_max_is_ignored():
     charge = solve(with_c_max_imp(c_max_imp=2 * C_MAX))
     assert charge[0] == pytest.approx(C_MAX, abs=1)
+
+
+def test_c_max_imp_keeps_c_max_for_surplus_with_uncertainty():
+    request = copy.deepcopy(REQUEST)
+    request['time_series']['ft'] = [12000.] + [0] * (T - 1)
+    request['uncertainty'] = {'ft_dev': 0.3, 'gt_dev': 0.2, 'budget': 2}
+    charge = solve(with_c_max_imp(request))
+    assert charge[0] == pytest.approx(C_MAX, abs=1)
+
+
+def test_c_max_imp_caps_partial_surplus_that_still_imports():
+    # surplus below the load plus charge keeps the step importing, so total charging stays at the cap
+    request = copy.deepcopy(REQUEST)
+    request['time_series']['ft'] = [2500.] + [0] * (T - 1)
+    charge = solve(with_c_max_imp(request))
+    assert charge[0] == pytest.approx(C_MAX_IMP, abs=1)
+
+
+def test_c_max_imp_only_caps_its_own_battery():
+    request = with_c_max_imp()
+    request['batteries'].append(copy.deepcopy(REQUEST['batteries'][0]))
+    response = app.test_client().post('/optimize/charge-schedule', json=request)
+    assert response.status_code == 200, response.get_json()
+    capped, free = (b['charging_power'] for b in response.get_json()['batteries'])
+    assert max(capped) <= C_MAX_IMP + 1
+    assert max(free) == pytest.approx(C_MAX, abs=1)
+
+
+def test_c_max_imp_ignored_without_charge_from_grid():
+    request = with_c_max_imp()
+    request['batteries'][0]['charge_from_grid'] = False
+    request['time_series']['ft'] = [12000.] + [0] * (T - 1)
+    charge = solve(request)
+    assert charge[0] == pytest.approx(C_MAX, abs=1)
+
+
+def test_c_min_above_c_max_imp_is_rejected():
+    request = with_c_max_imp()
+    request['batteries'][0]['c_min'] = 4000
+    response = app.test_client().post('/optimize/charge-schedule', json=request)
+    assert response.status_code == 400
+    assert 'batteries.0.c_min' in str(response.get_json())
