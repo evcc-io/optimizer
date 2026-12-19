@@ -71,12 +71,24 @@ def test_c_max_imp_keeps_c_max_for_surplus_with_uncertainty():
     assert charge[0] == pytest.approx(C_MAX, abs=1)
 
 
-def test_c_max_imp_caps_partial_surplus_that_still_imports():
-    # surplus below the load plus charge keeps the step importing, so total charging stays at the cap
+def test_c_max_imp_adds_surplus_to_grid_share():
+    # 2 kW surplus after the load charges on top of the capped grid share while the step imports
     request = copy.deepcopy(REQUEST)
     request['time_series']['ft'] = [2500.] + [0] * (T - 1)
     charge = solve(with_c_max_imp(request))
-    assert charge[0] == pytest.approx(C_MAX_IMP, abs=1)
+    assert charge[0] == pytest.approx(C_MAX_IMP + 2000, abs=1)
+    assert max(charge[1:]) <= C_MAX_IMP + 1
+
+
+def test_c_max_imp_batteries_share_surplus():
+    request = copy.deepcopy(REQUEST)
+    request['time_series']['ft'] = [2500.] + [0] * (T - 1)
+    request = with_c_max_imp(request)
+    request['batteries'].append(copy.deepcopy(request['batteries'][0]))
+    response = app.test_client().post('/optimize/charge-schedule', json=request)
+    assert response.status_code == 200, response.get_json()
+    first, second = (b['charging_power'] for b in response.get_json()['batteries'])
+    assert first[0] + second[0] == pytest.approx(2 * C_MAX_IMP + 2000, abs=1)
 
 
 def test_c_max_imp_only_caps_its_own_battery():
