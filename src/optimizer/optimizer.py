@@ -1456,8 +1456,14 @@ class Optimizer:
                 probe_failed = True
                 probe = 0
 
-        # an infeasible model stays infeasible on the split, which would only spend the cost stage on it
-        if probe != 0 and self.stats.status == pulp.LpSolveStatus.Infeasible and not self.stats.has_solution:
+        # an infeasible model stays infeasible on the split, which would only spend the cost stage on
+        # it. That holds for the model, not for CBC's verdict on it: 22 captured requests of one site
+        # came back Infeasible from the root cuts with a feasible schedule a HiGHS solve finds in
+        # 0.07 s (coin-or/Cbc#828, big-M rows next to CglProbing). So where the split runs on another
+        # solver it gets the last word, at 0.01 s for a request that really has no schedule.
+        infeasible = (self.stats if probe != 0 and self.stats.status == pulp.LpSolveStatus.Infeasible
+                      and not self.stats.has_solution else None)
+        if infeasible and self.settings.solver != 'hybrid':
             self.solve_path = 'joint'
             self.preference_stage = 'not needed'
             return
@@ -1502,6 +1508,10 @@ class Optimizer:
             self.stats, values = fallback
             for var, value in values.items():
                 var.varValue = value
+        elif infeasible:
+            # no schedule from the second solver either. HiGHS answers Not Solved rather than
+            # Infeasible on some of these, see #321, so the probe's status is the one reported
+            self.stats = infeasible
         elif self.stats.has_solution:
             # a status with no schedule behind it, see _is_feasible
             self.stats = replace(self.stats, has_solution=False)
