@@ -221,6 +221,8 @@ time_series_model = api.model('TimeSeries', {
                       description='Forecasted solar generation at each time step (Wh)'),
     'p_N': fields.List(fields.Float, required=True, description='Price per Wh taken from grid at each time step'),
     'p_E': fields.List(fields.Float, required=True, description='Remuneration per Wh fed into grid at each time step'),
+    'ft_err': fields.List(fields.Float, required=False,
+                          description='Standard deviation of the solar forecast at each time step (Wh). Grid cost is taken as the mean over ft +- ft_err.'),
 })
 
 uncertainty_model = api.model('Uncertainty', {
@@ -330,6 +332,7 @@ class OptimizeCharging(Resource):
                 ft=data['time_series']['ft'],
                 p_N=data['time_series']['p_N'],
                 p_E=data['time_series']['p_E'],
+                ft_err=data['time_series'].get('ft_err'),
             )
 
             uncertainty_data = data.get('uncertainty') or {}
@@ -353,6 +356,8 @@ class OptimizeCharging(Resource):
                 's_goal': [len(bat.s_goal) for bat in batteries if bat.s_goal is not None],
                 's_cap': [len(bat.s_cap) for bat in batteries if bat.s_cap is not None],
             }
+            if time_series.ft_err is not None:
+                lengths['ft_err'] = len(time_series.ft_err)
 
             if len({*[v for k, v in lengths.items() if k not in ('p_demand', 's_goal', 's_cap')],
                     *lengths['p_demand'], *lengths['s_goal'], *lengths['s_cap']}) > 1:
