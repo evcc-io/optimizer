@@ -129,6 +129,8 @@ Measured over 170 captured requests, 150 of them slow ones: HiGHS alone is the f
 
 The response carries `status`, the `objective_value`, `grid_import` / `grid_export` per step, `charging_power` / `discharging_power` / `state_of_charge` per battery, and `limit_violations` together with the `grid_import_overshoot` and `grid_export_overshoot` series.
 
+Solar is fixed at the forecast unless `time_series.ft_min` gives the lowest production curtailment can reach per step, 0 where every inverter can be switched off. The schedule then curtails where that pays: at a negative export price, as in direct marketing, or at a negative import price, where the house draws from the grid instead of its own solar. Where curtailing earns nothing the solar is kept. The response reports the curtailed energy per step in `solar_curtailed`.
+
 Time steps do not have to be equally long: `dt` is given per step, so a schedule can be fine grained for the next hour and coarse for tomorrow.
 
 Batteries sharing a sub-circuit below the grid limit, for example two vehicles on one feed, are listed in `circuits`: `[{ "p_max": 11000, "batteries": [0, 1] }]` keeps their summed charge power at or below 11 kW in every step. Discharging is not counted. Each entry is enforced on its own, so a nested circuit is expressed as a parent entry listing all batteries of its children. Without `circuits` the schedule is unchanged.

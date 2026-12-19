@@ -222,6 +222,8 @@ time_series_model = api.model('TimeSeries', {
                       description='Forecasted solar generation at each time step (Wh)'),
     'p_N': fields.List(fields.Float, required=True, description='Price per Wh taken from grid at each time step'),
     'p_E': fields.List(fields.Float, required=True, description='Remuneration per Wh fed into grid at each time step'),
+    'ft_min': fields.List(fields.Float(min=0, max=MAX_STEP_ENERGY), required=False,
+                          description='Lowest solar generation curtailment can reach at each time step (Wh). Omit if solar cannot be curtailed'),
 })
 
 uncertainty_model = api.model('Uncertainty', {
@@ -264,7 +266,8 @@ optimization_result_model = api.model('OptimizationResult', {
     'grid_export': fields.List(fields.Float, description='Energy exported to grid at each time step (Wh)'),
     'flow_direction': fields.List(fields.Integer, description='Binary flow direction (1=export, 0=import)'),
     'grid_import_overshoot': fields.List(fields.Float, description='Energy above the power limit imported from grid at each time step (Wh)'),
-    'grid_export_overshoot': fields.List(fields.Float, description='Energy not exported due to hitting the grid export power limit at each time step (Wh)')
+    'grid_export_overshoot': fields.List(fields.Float, description='Energy not exported due to hitting the grid export power limit at each time step (Wh)'),
+    'solar_curtailed': fields.List(fields.Float, description='Solar generation curtailed at each time step (Wh), empty without ft_min')
 })
 
 
@@ -332,6 +335,7 @@ class OptimizeCharging(Resource):
                 ft=data['time_series']['ft'],
                 p_N=data['time_series']['p_N'],
                 p_E=data['time_series']['p_E'],
+                ft_min=data['time_series'].get('ft_min'),
             )
 
             uncertainty_data = data.get('uncertainty') or {}
@@ -354,6 +358,7 @@ class OptimizeCharging(Resource):
                 'p_demand': [len(bat.p_demand) for bat in batteries if bat.p_demand is not None],
                 's_goal': [len(bat.s_goal) for bat in batteries if bat.s_goal is not None],
                 's_cap': [len(bat.s_cap) for bat in batteries if bat.s_cap is not None],
+                **({'ft_min': len(time_series.ft_min)} if time_series.ft_min is not None else {}),
             }
 
             if len({*[v for k, v in lengths.items() if k not in ('p_demand', 's_goal', 's_cap')],
