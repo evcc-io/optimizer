@@ -227,7 +227,7 @@ def test_an_infeasible_probe_is_reported_without_the_split(monkeypatch):
 
 def test_highs_overrules_a_probe_cbc_wrongly_proves_infeasible(monkeypatch):
     # production: CBC cut every schedule off at the root on 22 requests of one site, which HiGHS
-    # solves in 0.07 s (coin-or/Cbc#828). On hybrid the split is the second opinion
+    # solves in 0.07 s. On hybrid the split is the second opinion
     status, stages = replay_with_an_infeasible_probe(monkeypatch, "hybrid", (pulp.COIN_CMD,))
 
     assert status == "Optimal"
