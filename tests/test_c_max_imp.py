@@ -58,6 +58,14 @@ def test_c_max_imp_keeps_c_max_for_surplus():
     assert max(charge[1:]) <= C_MAX_IMP + 1
 
 
+@pytest.mark.parametrize('grid', [{'p_max_imp': 0}, {'p_max_imp': 0, 'prc_p_exc_imp': 1e-6}])
+def test_c_max_imp_holds_when_import_exceeds_its_limit(grid):
+    request = with_c_max_imp()
+    request['grid'] = grid
+    charge = solve(request)
+    assert max(charge) <= C_MAX_IMP + 1
+
+
 def test_c_max_imp_above_c_max_is_ignored():
     charge = solve(with_c_max_imp(c_max_imp=2 * C_MAX))
     assert charge[0] == pytest.approx(C_MAX, abs=1)
