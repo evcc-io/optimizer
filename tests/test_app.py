@@ -189,13 +189,15 @@ def test_infeasible_requests_are_dumped_with_their_subject(tmp_path, monkeypatch
     assert line["request"] == request
 
 
-def test_an_infeasible_probe_is_reported_without_the_split(monkeypatch):
-    # a probe CBC proves infeasible went on to the split, which solved the same model again on HiGHS.
-    # The production case, 1e36 Wh of demand, is now a 400, so the infeasibility is simulated
+def replay_with_an_infeasible_probe(monkeypatch, solver, infeasible_solvers):
+    """Status and stages of a stored request whose solves on the named pulp solvers come back Infeasible."""
     original = pulp.LpProblem.solve
 
-    def infeasible(self, *args, **kwargs):
-        return dataclasses.replace(original(self, *args, **kwargs), status=pulp.LpSolveStatus.Infeasible, has_solution=False)
+    def infeasible(self, solver=None, **kwargs):
+        stats = original(self, solver, **kwargs)
+        if isinstance(solver, infeasible_solvers):
+            return dataclasses.replace(stats, status=pulp.LpSolveStatus.Infeasible, has_solution=False)
+        return stats
 
     request = json.loads(pathlib.Path('test_cases/009-discharge-before-import.json').read_text())["request"]
     stages = []
@@ -205,13 +207,38 @@ def test_an_infeasible_probe_is_reported_without_the_split(monkeypatch):
         stages.append(self._stage)
         return solve(self, solver)
 
-    monkeypatch.setattr(settings, "solver", "hybrid")
+    # the optimizer reads its own settings from the environment, not the app's
+    monkeypatch.setenv("OPTIMIZER_SOLVER", solver)
     monkeypatch.setattr(pulp.LpProblem, "solve", infeasible)
     monkeypatch.setattr(Optimizer, "_solve", record)
     body = app.test_client().post("/optimize/charge-schedule", json=request).json
 
-    assert body["status"] == "Infeasible"
+    return body["status"], stages
+
+
+def test_an_infeasible_probe_is_reported_without_the_split(monkeypatch):
+    # with one solver the split would only solve the same contradictory model again, see #321.
+    # The production case, 1e36 Wh of demand, is now a 400, so the infeasibility is simulated
+    status, stages = replay_with_an_infeasible_probe(monkeypatch, "cbc", (pulp.COIN_CMD,))
+
+    assert status == "Infeasible"
     assert stages == ["probe"]
+
+
+def test_highs_overrules_a_probe_cbc_wrongly_proves_infeasible(monkeypatch):
+    # production: CBC cut every schedule off at the root on 22 requests of one site, which HiGHS
+    # solves in 0.07 s. On hybrid the split is the second opinion
+    status, stages = replay_with_an_infeasible_probe(monkeypatch, "hybrid", (pulp.COIN_CMD,))
+
+    assert status == "Optimal"
+    assert stages[:2] == ["probe", "cost"]
+
+
+def test_an_infeasible_probe_highs_confirms_stays_infeasible(monkeypatch):
+    status, stages = replay_with_an_infeasible_probe(monkeypatch, "hybrid", (pulp.COIN_CMD, pulp.HiGHS))
+
+    assert status == "Infeasible"
+    assert stages == ["probe", "cost"]
 
 
 def test_unsolved_requests_are_dumped(tmp_path, monkeypatch):

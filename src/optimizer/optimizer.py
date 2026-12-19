@@ -1495,8 +1495,11 @@ class Optimizer:
                 probe_failed = True
                 probe = 0
 
-        # an infeasible model stays infeasible on the split, which would only spend the cost stage on it
-        if probe != 0 and self.stats.status == pulp.LpSolveStatus.Infeasible and not self.stats.has_solution:
+        # CBC's root cuts have proven feasible models infeasible, so its verdict only stands where the
+        # split has no other solver to ask. HiGHS confirms a real one in 0.01 s.
+        infeasible = (self.stats if probe != 0 and self.stats.status == pulp.LpSolveStatus.Infeasible
+                      and not self.stats.has_solution else None)
+        if infeasible and self.settings.solver != 'hybrid':
             self.solve_path = 'joint'
             self.preference_stage = 'not needed'
             return
@@ -1541,6 +1544,9 @@ class Optimizer:
             self.stats, values = fallback
             for var, value in values.items():
                 var.varValue = value
+        elif infeasible:
+            # HiGHS answers some infeasible models Not Solved, so the probe's status is the one reported
+            self.stats = infeasible
         elif self.stats.has_solution:
             # a status with no schedule behind it, see _is_feasible
             self.stats = replace(self.stats, has_solution=False)
