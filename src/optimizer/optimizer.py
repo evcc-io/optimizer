@@ -245,12 +245,6 @@ class BatteryConfig:
     s_cap: Optional[List[float]] = None  # State of charge held below s_max at a step (Wh), 0 for none
     c_priority: int = 0
     c_active: bool = False  # Whether the device is charging at the start of the horizon
-    c_max_imp: Optional[float] = None  # Maximum charge power while the site imports from the grid (W)
-
-    @property
-    def c_max_grid(self) -> float:
-        """Maximum charge power while the site imports from the grid (W)"""
-        return self.c_max if self.c_max_imp is None else min(self.c_max, self.c_max_imp)
 
 
 @dataclass
@@ -736,7 +730,7 @@ class Optimizer:
         # limit is active, the opposite side's unbounded excess variable enters
         # the energy balance, so only then fall back to the global big-M.
         cap_d_exp = sum(b.d_max for b in self.batteries if b.discharge_to_grid)
-        cap_c_imp = sum(b.c_max_grid for b in self.batteries if b.charge_from_grid)
+        cap_c_imp = sum(b.c_max for b in self.batteries if b.charge_from_grid)
         for t in self.time_steps:
             dth = self.time_series.dt[t] / 3600.
             m_exp = self.time_series.ft[t] + cap_d_exp * dth if self.grid.p_max_imp is None else self.M
@@ -897,11 +891,6 @@ class Optimizer:
                 for t in self.time_steps:
                     self.problem += (self.variables['c'][i][t] <= bat.c_max * self.time_series.dt[t] / 3600.
                                      * self.variables['y'][t])
-            elif bat.c_max_grid < bat.c_max:
-                # importing steps charge up to c_max_imp, exporting steps up to c_max
-                for t in self.time_steps:
-                    self.problem += (self.variables['c'][i][t] <= self.time_series.dt[t] / 3600.
-                                     * (bat.c_max_grid + (bat.c_max - bat.c_max_grid) * self.variables['y'][t]))
 
             # control battery discharging to grid
             if not bat.discharge_to_grid:
@@ -1007,7 +996,7 @@ class Optimizer:
             # shortcut: the refill ignores a grid import limit, as u_imp does. Cap both by the import
             # headroom once a limited request shows a reserve the limit cannot deliver
             self.problem += u_chg <= self.eta_c * self.eta_d * pulp.lpSum(
-                self.batteries[i].c_max_grid * self.time_series.dt[t] / 3600. - self.variables['c'][i][t]
+                self.batteries[i].c_max * self.time_series.dt[t] / 3600. - self.variables['c'][i][t]
                 for i in reserve_batteries if self.batteries[i].charge_from_grid)
             # stored Wh reach the load at the discharge efficiency
             reserve = self.eta_d * pulp.lpSum(self.variables['s'][i][t] - self.batteries[i].s_min
