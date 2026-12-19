@@ -726,9 +726,12 @@ class Optimizer:
         # Constraints (4)-(5): Grid flow direction. Export/import have natural
         # per-step caps (export: solar plus discharge-to-grid capacity; import:
         # demand plus grid-charge capacity) that tighten the LP relaxation vs
-        # the global big-M without excluding any integer point. When a grid
-        # limit is active, the opposite side's unbounded excess variable enters
-        # the energy balance, so only then fall back to the global big-M.
+        # the global big-M without excluding any integer point. When a grid limit is
+        # active, the opposite side's unbounded excess variable enters the energy
+        # balance, so only then fall back to the global big-M. The limit excess
+        # variables follow the same direction, otherwise they let the solver
+        # import while y claims export (or the reverse) and bypass every
+        # constraint keyed on y.
         cap_d_exp = sum(b.d_max for b in self.batteries if b.discharge_to_grid)
         cap_c_imp = sum(b.c_max for b in self.batteries if b.charge_from_grid)
         for t in self.time_steps:
@@ -739,6 +742,10 @@ class Optimizer:
             self.problem += self.variables['e'][t] <= m_exp * self.variables['y'][t]
             # Import constraint
             self.problem += self.variables['n'][t] <= m_imp * (1 - self.variables['y'][t])
+            if self.grid.p_max_exp is not None:
+                self.problem += self.variables['e_exp_lim_exc'][t] <= self.M * self.variables['y'][t]
+            if self.grid.p_max_imp is not None:
+                self.problem += self.variables['e_imp_lim_exc'][t] <= self.M * (1 - self.variables['y'][t])
 
         # limit regular grid import power
         if self.grid.p_max_imp is not None:
