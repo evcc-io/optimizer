@@ -137,6 +137,13 @@ type BatteryConfig struct {
 	// CMax Maximum charge power in W
 	CMax float32 `json:"c_max"`
 
+	// CMaxImp Maximum power in W the battery charges from the grid, for example what a grid
+	// connection or inverter allows for grid charging. It caps the grid share only: surplus
+	// left after the household load charges on top, so 2 kW surplus with a 3 kW cap charges
+	// 5 kW. Batteries with a cap share that surplus. Steps that export keep c_max. Defaults
+	// to c_max. Only applies with charge_from_grid, and c_min must not exceed it.
+	CMaxImp float32 `json:"c_max_imp,omitempty"`
+
 	// CMin Minimum charge power in W
 	CMin float32 `json:"c_min"`
 
