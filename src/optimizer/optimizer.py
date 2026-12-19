@@ -249,7 +249,6 @@ class BatteryConfig:
 
     @property
     def c_max_grid(self) -> float:
-        """Maximum charge power while the site imports from the grid (W)"""
         return self.c_max if self.c_max_imp is None else min(self.c_max, self.c_max_imp)
 
 
@@ -1025,7 +1024,8 @@ class Optimizer:
             # shortcut: the refill ignores a grid import limit, as u_imp does. Cap both by the import
             # headroom once a limited request shows a reserve the limit cannot deliver
             self.problem += u_chg <= self.eta_c * self.eta_d * pulp.lpSum(
-                self.batteries[i].c_max_grid * self.time_series.dt[t] / 3600. - self.variables['c'][i][t]
+                self.time_series.dt[t] / 3600. * (self.batteries[i].c_max_grid + (self.batteries[i].c_max - self.batteries[i].c_max_grid)
+                                                  * self.variables['y'][t]) - self.variables['c'][i][t]
                 for i in reserve_batteries if self.batteries[i].charge_from_grid)
             # stored Wh reach the load at the discharge efficiency
             reserve = self.eta_d * pulp.lpSum(self.variables['s'][i][t] - self.batteries[i].s_min
