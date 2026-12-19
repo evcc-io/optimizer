@@ -245,6 +245,11 @@ class BatteryConfig:
     s_cap: Optional[List[float]] = None  # State of charge held below s_max at a step (Wh), 0 for none
     c_priority: int = 0
     c_active: bool = False  # Whether the device is charging at the start of the horizon
+    c_max_imp: Optional[float] = None  # Maximum charge power taken from the grid (W)
+
+    @property
+    def c_max_grid(self) -> float:
+        return self.c_max if self.c_max_imp is None else min(self.c_max, self.c_max_imp)
 
 
 @dataclass
@@ -511,6 +516,16 @@ class Optimizer:
 
         self._setup_grid_direction()
 
+        # Charge energy above c_max_imp that a grid charging battery takes from surplus [Wh]
+        self.variables['c_sur'] = {}
+        for i, bat in enumerate(self.batteries):
+            if bat.charge_from_grid and bat.c_max_grid < bat.c_max:
+                self.variables['c_sur'][i] = [
+                    self.problem.add_variable(f"c_sur_{i}_{t}", lowBound=0,
+                                              upBound=(bat.c_max - bat.c_max_grid) * self.time_series.dt[t] / 3600.)
+                    for t in self.time_steps
+                ]
+
         # Binary variable for charging activation
         self.variables['z_c'] = {}
         for i, bat in enumerate(self.batteries):
@@ -547,7 +562,7 @@ class Optimizer:
         # limit is active, the opposite side's unbounded excess variable enters
         # the energy balance, so only then fall back to the global big-M.
         cap_d_exp = sum(b.d_max for b in self.batteries if b.discharge_to_grid)
-        cap_c_imp = sum(b.c_max for b in self.batteries if b.charge_from_grid)
+        cap_c_imp = sum(b.c_max_grid for b in self.batteries if b.charge_from_grid)
         self._grid_caps = []
         self.variables['y'] = []
         for t in self.time_steps:
@@ -561,6 +576,7 @@ class Optimizer:
             # Even with both grid caps zero, a battery restriction may still need the direction.
             used = (m_exp != 0 or m_imp != 0
                     or any(not b.charge_from_grid and b.c_max * dt / 3600. != 0 for b in self.batteries)
+                    or any((b.c_max - b.c_max_grid) * dt / 3600. != 0 for b in self.batteries)
                     or any(not b.discharge_to_grid and b.d_max * dt / 3600. != 0 for b in self.batteries))
             self.variables['y'].append(self.problem.add_variable(f"y_{t}", cat='Binary') if used else 0)
 
@@ -816,10 +832,23 @@ class Optimizer:
                 self.problem += self.variables['e_imp_lim_exc'][t] \
                     <= self.variables['p_max_imp_exc'] * self.time_series.dt[t] / 3600
 
+    def _c_max_grid_bound(self, i, t):
+        """Charge energy bound of a grid charging battery: c_max_imp from the grid plus its surplus share"""
+        c_sur = self.variables['c_sur'][i][t] if i in self.variables['c_sur'] else 0
+        return self.batteries[i].c_max_grid * self.time_series.dt[t] / 3600. + c_sur
+
     def _add_battery_constraints(self):
         """
         Add constraints related to battery behavior to the model.
         """
+        # c_max_imp caps the grid share of charging only. Importing steps share the surplus left
+        # after the household load between the capped batteries, exporting steps charge up to c_max.
+        if self.variables['c_sur']:
+            for t in self.time_steps:
+                self.problem += (pulp.lpSum(c_sur[t] for c_sur in self.variables['c_sur'].values())
+                                 <= max(self.time_series.ft[t] - self.time_series.gt[t], 0)
+                                 + sum(c_sur[t].upBound for c_sur in self.variables['c_sur'].values()) * self.variables['y'][t])
+
         # constraint for the max and min SOC. If the battery starts with an initial SOC
         # greater than the maximum SOC or lesser than min SOC, maximum discharging is forced until the max.
         # SOC is reached or max. charing will be forced until min SOC is reached.
@@ -865,7 +894,12 @@ class Optimizer:
                 for t in self.time_steps:
                     if bat.p_demand[t] > 0:
                         # clip requested charging power to max charging power if needed
-                        p_demand = min(bat.c_max * self.time_series.dt[t] / 3600., bat.p_demand[t])
+                        # a battery with c_max_imp is asked for its grid share plus the surplus of the step
+                        c_max = bat.c_max * self.time_series.dt[t] / 3600.
+                        if i in self.variables['c_sur']:
+                            c_max = min(c_max, bat.c_max_grid * self.time_series.dt[t] / 3600.
+                                        + max(self.time_series.ft[t] - self.time_series.gt[t], 0))
+                        p_demand = min(c_max, bat.p_demand[t])
 
                         # introduce z_p_demand to become only 1 if s_max is almost reached and the
                         # charging with c_min would stop before the end of the time slot
@@ -908,6 +942,11 @@ class Optimizer:
                 for t in self.time_steps:
                     self.problem += (self.variables['c'][i][t] <= bat.c_max * self.time_series.dt[t] / 3600.
                                      * self.variables['y'][t])
+            elif i in self.variables['c_sur']:
+                for t in self.time_steps:
+                    self.problem += self.variables['c'][i][t] <= self._c_max_grid_bound(i, t)
+                    # the surplus share is charged, otherwise it inflates the reserve refill headroom
+                    self.problem += self.variables['c_sur'][i][t] <= self.variables['c'][i][t]
 
             # control battery discharging to grid
             if not bat.discharge_to_grid:
@@ -1013,7 +1052,7 @@ class Optimizer:
             # shortcut: the refill ignores a grid import limit, as u_imp does. Cap both by the import
             # headroom once a limited request shows a reserve the limit cannot deliver
             self.problem += u_chg <= self.eta_c * self.eta_d * pulp.lpSum(
-                self.batteries[i].c_max * self.time_series.dt[t] / 3600. - self.variables['c'][i][t]
+                self._c_max_grid_bound(i, t) - self.variables['c'][i][t]
                 for i in reserve_batteries if self.batteries[i].charge_from_grid)
             # stored Wh reach the load at the discharge efficiency
             reserve = self.eta_d * pulp.lpSum(self.variables['s'][i][t] - self.batteries[i].s_min
