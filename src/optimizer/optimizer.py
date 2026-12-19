@@ -509,13 +509,7 @@ class Optimizer:
         for side in self.peak_sides:
             self.variables[f'p_{side}_peak'] = self.problem.add_variable(f"p_{side}_peak", lowBound=0)
 
-        # Binary variable: power flow direction to / from grid variables
-        # these variables
-        # 1. avoid direct export from import if export remuneration is greater than import cost
-        # 2. control grid charging to batteries and grid export from batteries acc. to configuration
-        self.variables['y'] = []
-        for t in self.time_steps:
-            self.variables['y'].append(self.problem.add_variable(f"y_{t}", cat='Binary'))
+        self._setup_grid_direction()
 
         # Binary variable for charging activation
         self.variables['z_c'] = {}
@@ -543,6 +537,32 @@ class Optimizer:
             self.variables['u_imp_sum'] = [self.problem.add_variable(f"u_imp_sum_{t}", lowBound=0) for t in self.time_steps]
             self.variables['u_chg'] = [self.problem.add_variable(f"u_chg_{t}", lowBound=0) for t in self.time_steps]
             self.variables['u_res'] = [self.problem.add_variable(f"u_res_{t}", lowBound=0) for t in self.time_steps]
+
+    def _setup_grid_direction(self):
+        """Keep import and export mutually exclusive and enforce battery grid permissions."""
+        # Export and import have natural per-step caps. Export is limited by solar
+        # plus discharge-to-grid capacity, import by demand plus grid-charge
+        # capacity. These tighten the LP relaxation compared to
+        # the global big-M without excluding any integer point. When a grid
+        # limit is active, the opposite side's unbounded excess variable enters
+        # the energy balance, so only then fall back to the global big-M.
+        cap_d_exp = sum(b.d_max for b in self.batteries if b.discharge_to_grid)
+        cap_c_imp = sum(b.c_max for b in self.batteries if b.charge_from_grid)
+        self._grid_caps = []
+        self.variables['y'] = []
+        for t in self.time_steps:
+            dt = self.time_series.dt[t]
+            dth = dt / 3600.
+            m_exp = self.time_series.ft[t] + cap_d_exp * dth if self.grid.p_max_imp is None else self.M
+            m_imp = self.time_series.gt[t] + cap_c_imp * dth if self.grid.p_max_exp is None else self.M
+            self._grid_caps.append((m_exp, m_imp))
+
+            # PuLP omits unused columns from the solver input but still validates their values.
+            # Even with both grid caps zero, a battery restriction may still need the direction.
+            used = (m_exp != 0 or m_imp != 0
+                    or any(not b.charge_from_grid and b.c_max * dt / 3600. != 0 for b in self.batteries)
+                    or any(not b.discharge_to_grid and b.d_max * dt / 3600. != 0 for b in self.batteries))
+            self.variables['y'].append(self.problem.add_variable(f"y_{t}", cat='Binary') if used else 0)
 
     def _setup_target_function(self):
         """
@@ -723,21 +743,11 @@ class Optimizer:
                              == e_grid_exp
                              + self.time_series.gt[t])
 
-        # Constraints (4)-(5): Grid flow direction. Export/import have natural
-        # per-step caps (export: solar plus discharge-to-grid capacity; import:
-        # demand plus grid-charge capacity) that tighten the LP relaxation vs
-        # the global big-M without excluding any integer point. When a grid limit is
-        # active, the opposite side's unbounded excess variable enters the energy
-        # balance, so only then fall back to the global big-M. The limit excess
+        # Constraints (4)-(5): Grid flow direction. The limit excess
         # variables follow the same direction, otherwise they let the solver
         # import while y claims export (or the reverse) and bypass every
         # constraint keyed on y.
-        cap_d_exp = sum(b.d_max for b in self.batteries if b.discharge_to_grid)
-        cap_c_imp = sum(b.c_max for b in self.batteries if b.charge_from_grid)
-        for t in self.time_steps:
-            dth = self.time_series.dt[t] / 3600.
-            m_exp = self.time_series.ft[t] + cap_d_exp * dth if self.grid.p_max_imp is None else self.M
-            m_imp = self.time_series.gt[t] + cap_c_imp * dth if self.grid.p_max_exp is None else self.M
+        for t, (m_exp, m_imp) in enumerate(self._grid_caps):
             # Export constraint
             self.problem += self.variables['e'][t] <= m_exp * self.variables['y'][t]
             # Import constraint
