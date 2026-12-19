@@ -137,6 +137,11 @@ type BatteryConfig struct {
 	// CMax Maximum charge power in W
 	CMax float32 `json:"c_max"`
 
+	// CMaxImp Maximum charge power in W while the site imports from the grid, for example the power a
+	// grid connection or inverter allows for grid charging. Steps that export keep c_max.
+	// Defaults to c_max. Only applies with charge_from_grid.
+	CMaxImp float32 `json:"c_max_imp,omitempty"`
+
 	// CMin Minimum charge power in W
 	CMin float32 `json:"c_min"`
 

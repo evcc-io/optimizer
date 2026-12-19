@@ -322,6 +322,14 @@ components:
           minimum: 0
           description: Maximum charge power in W
           example: 11000
+        c_max_imp:
+          type: number
+          minimum: 0
+          description: |
+            Maximum charge power in W while the site imports from the grid, for example the power a
+            grid connection or inverter allows for grid charging. Steps that export keep c_max.
+            Defaults to c_max. Only applies with charge_from_grid.
+          example: 5000
         c_active:
           type: boolean
           default: false
