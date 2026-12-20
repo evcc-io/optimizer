@@ -341,6 +341,20 @@ components:
                 start and interrupting it costs one.
               - False: (default) the device is idle and any charging starts a new session.
           example: true
+        eta_c:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+          description: Charging efficiency of this battery (0 to 1), defaults to the request eta_c
+          example: 0.95
+        eta_d:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+          description: Discharging efficiency of this battery (0 to 1), defaults to the request eta_d
+          example: 0.95
         d_max:
           type: number
           minimum: 0
