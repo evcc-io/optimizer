@@ -663,10 +663,12 @@ class Optimizer:
         # the plan values it. A negative price would reward drawing more, so it is floored at zero. A load
         # Wh refilled through the batteries costs the round trip.
         if self._hedged():
+            # shortcut: a refill is priced at the best round trip, exact while the refilling batteries share their efficiencies
+            round_trip = max((bat.eta_c * bat.eta_d for bat in self.batteries if bat.d_max > 0 and bat.charge_from_grid), default=1)
             for t in self.time_steps:
                 price = max(self.time_series.p_N[t], 0) * (1 - HEDGE_TIE_DISCOUNT)
                 objective -= self.variables['u_imp'][t] * price
-                objective -= self.variables['u_chg'][t] * price / self._best_round_trip()
+                objective -= self.variables['u_chg'][t] * price / round_trip
             # stored Wh the plan keeps are credited at p_a, in load Wh at the discharge efficiency
             stored = max((bat.p_a / bat.eta_d for bat in self.batteries if bat.d_max > 0), default=0)
             reserve_price = max(np.max(self.time_series.p_E), stored, np.min(self.time_series.p_N), 0) * (1 - HEDGE_TIE_DISCOUNT)
@@ -970,11 +972,6 @@ class Optimizer:
             for t in self.time_steps:
                 self.problem += (pulp.lpSum(self.variables['c'][i][t] for i in circuit.batteries)
                                  <= circuit.p_max * self.time_series.dt[t] / 3600.)
-
-    def _best_round_trip(self) -> float:
-        """Round trip efficiency of the best battery a refill can go through, 1 without one."""
-        # shortcut: prices every refilled Wh at the best battery, exact while the reserve batteries share their efficiencies
-        return max((bat.eta_c * bat.eta_d for bat in self.batteries if bat.d_max > 0 and bat.charge_from_grid), default=1)
 
     def _hedged(self) -> bool:
         """Whether the model carries the hedge: a budget, and a step whose forecast can deviate."""
