@@ -602,7 +602,6 @@ class Optimizer:
             used = (m_exp != 0 or m_imp != 0
                     or any(not b.charge_from_grid and b.c_max * dt / 3600. != 0 for b in self.batteries)
                     or any((b.c_max - b.c_max_grid) * dt / 3600. != 0 for b in self.batteries)
-                    or any(b.grid_on_off for b in self.batteries)
                     or any(not b.discharge_to_grid and b.d_max * dt / 3600. != 0 for b in self.batteries))
             self.variables['y'].append(self.problem.add_variable(f"y_{t}", cat='Binary') if used else 0)
 
