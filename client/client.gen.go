@@ -134,6 +134,15 @@ type BatteryConfig struct {
 	//   - False: (default) the device is idle and any charging starts a new session.
 	CActive bool `json:"c_active,omitempty"`
 
+	// CImpFixed Whether grid charging is on/off, for a battery that can be switched to forced charging
+	// but takes no power setpoint.
+	//   - True: the battery charges from the grid at c_max_imp (c_max if unset) or not at all.
+	//     Only the time step in which it reaches s_max may charge less. Surplus left after
+	//     the household load still charges at any power. Applies to the first 6 hours of the
+	//     horizon, later steps may charge at any power. Only applies with charge_from_grid.
+	//   - False: (default) the battery charges from the grid at any power up to c_max_imp.
+	CImpFixed bool `json:"c_imp_fixed,omitempty"`
+
 	// CMax Maximum charge power in W
 	CMax float32 `json:"c_max"`
 

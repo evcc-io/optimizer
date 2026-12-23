@@ -332,6 +332,18 @@ components:
             5 kW. Batteries with a cap share that surplus. Steps that export keep c_max. Defaults
             to c_max. Only applies with charge_from_grid, and c_min must not exceed it.
           example: 5000
+        c_imp_fixed:
+          type: boolean
+          default: false
+          description: |
+            Whether grid charging is on/off, for a battery that can be switched to forced charging
+            but takes no power setpoint.
+              - True: the battery charges from the grid at c_max_imp (c_max if unset) or not at all.
+                Only the time step in which it reaches s_max may charge less. Surplus left after
+                the household load still charges at any power. Applies to the first 6 hours of the
+                horizon, later steps may charge at any power. Only applies with charge_from_grid.
+              - False: (default) the battery charges from the grid at any power up to c_max_imp.
+          example: true
         c_active:
           type: boolean
           default: false
