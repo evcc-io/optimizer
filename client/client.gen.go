@@ -165,6 +165,12 @@ type BatteryConfig struct {
 	//   - False: (default) The battery cannot be discharged while power is exported to the grid.
 	DischargeToGrid bool `json:"discharge_to_grid,omitempty"`
 
+	// EtaC Charging efficiency of this battery (0 to 1), defaults to the request eta_c
+	EtaC float32 `json:"eta_c,omitempty"`
+
+	// EtaD Discharging efficiency of this battery (0 to 1), defaults to the request eta_d
+	EtaD float32 `json:"eta_d,omitempty"`
+
 	// PA Monetary value of the stored energy per Wh at end of time horizon
 	PA float32 `json:"p_a"`
 
