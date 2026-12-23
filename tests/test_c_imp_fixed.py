@@ -49,6 +49,13 @@ def test_last_step_fills_the_battery():
     assert sorted(solve(request))[-2:] == pytest.approx([4 * (2000 / 0.95 - 1500), C_MAX], abs=1)
 
 
+def test_last_step_fills_up_to_the_cap():
+    request = copy.deepcopy(REQUEST)
+    request['batteries'][0].update(s_cap=[1700] * T, eta_c=0.95, eta_d=0.95)
+    # like s_max: 1500 Wh in a full step, the rest up to the cap of 1700 Wh stored in another
+    assert sorted(solve(request))[-2:] == pytest.approx([4 * (1700 / 0.95 - 1500), C_MAX], abs=1)
+
+
 def test_surplus_charges_at_any_power():
     request = copy.deepcopy(REQUEST)
     request['time_series']['ft'] = [0, 0, 1625, 0, 0, 0, 0, 0]

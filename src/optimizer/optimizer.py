@@ -263,6 +263,10 @@ class BatteryConfig:
     def grid_on_off(self) -> bool:
         return self.c_imp_fixed and self.charge_from_grid and self.c_max_grid > 0
 
+    def s_limit(self, t: int) -> float:
+        """Maximum state of charge at a step (Wh): a cap lowers s_max."""
+        return min(self.s_max, self.s_cap[t]) if self.s_cap is not None and self.s_cap[t] > 0 else self.s_max
+
 
 @dataclass
 class CircuitConfig:
@@ -568,7 +572,7 @@ class Optimizer:
             self.variables['u_res'] = [self.problem.add_variable(f"u_res_{t}", lowBound=0) for t in self.time_steps]
 
     def _setup_grid_on_off(self):
-        """Binaries of on/off grid charging: z_g is 1 while grid charging, z_full only in steps that end at s_max."""
+        """Binaries of on/off grid charging: z_g is 1 while grid charging, z_full only in steps that end at s_max or the cap below it."""
         self.variables['z_g'] = {}
         self.variables['z_full'] = {}
         start = np.cumsum([0] + list(self.time_series.dt))
@@ -883,8 +887,7 @@ class Optimizer:
             for t in range(0, self.T):
                 # a cap lowers s_max for its step. It shares the penalty, so it outranks goals and
                 # grid limits like s_max does and a state already above it stays solvable
-                s_max = min(bat.s_max, bat.s_cap[t]) if bat.s_cap is not None and bat.s_cap[t] > 0 else bat.s_max
-                self.problem += (self.variables['s_max_pen'][i][t] >= self.variables['s'][i][t] - s_max)
+                self.problem += (self.variables['s_max_pen'][i][t] >= self.variables['s'][i][t] - bat.s_limit(t))
                 self.problem += (self.variables['s_min_pen'][i][t] >= bat.s_min - self.variables['s'][i][t])
 
         # Constraint (3): Battery dynamics
@@ -975,10 +978,10 @@ class Optimizer:
                     if t in self.variables['z_g'].get(i, {}):
                         c_grid = bat.c_max_grid * self.time_series.dt[t] / 3600.
                         z_g, z_full = self.variables['z_g'][i][t], self.variables['z_full'][i][t]
-                        # off: surplus only. on: full grid charge power, less only if the battery fills up
+                        # off: surplus only. on: full grid charge power, less only if the battery fills up to its cap
                         self.problem += self.variables['c'][i][t] <= c_grid * z_g + self.variables['c_sur'][i][t]
                         self.problem += self.variables['c'][i][t] >= c_grid * (z_g - z_full)
-                        self.problem += bat.s_max - self.variables['s'][i][t] <= (1 - z_full) * bat.s_max
+                        self.problem += bat.s_limit(t) - self.variables['s'][i][t] <= (1 - z_full) * bat.s_limit(t)
                     # the surplus share is charged, otherwise it inflates the reserve refill headroom
                     self.problem += self.variables['c_sur'][i][t] <= self.variables['c'][i][t]
 
