@@ -701,12 +701,11 @@ class Optimizer:
                 for t in self.time_steps:
                     preference += - self.variables['n'][t] * self.min_import_price * 1e-6 * (self.T - t)
 
-        # charge early, vehicles ahead of home batteries. Both weights outrank the late import above,
-        # which otherwise pauses a running charge to resume it later at the same price.
+        # charge early. The weight outranks the late import above, which otherwise pauses a running
+        # charge to resume it later at the same price.
         if self.strategy.charging_strategy == 'charge_before_export':
-            late_import = abs(self.min_import_price) * 1e-6 * len(self.batteries)
+            weight = abs(self.min_import_price) * 1.5e-6 * len(self.batteries)
             for i, bat in enumerate(self.batteries):
-                weight = late_import * (1.5 if bat.d_max > 0 else 2)
                 for t in self.time_steps:
                     preference += self.variables['c'][i][t] * weight * (self.T - t)
                     # takes back what recharging earns, or free surplus would be cycled for the reward
