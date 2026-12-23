@@ -65,9 +65,9 @@ def test_grid_charge_power_is_c_max_imp():
 def test_later_steps_keep_continuous_grid_charging():
     request = copy.deepcopy(REQUEST)
     ts = request['time_series']
-    # six hours at the high price first
+    # twelve hours at the high price first
     for key, value in (('dt', 900), ('gt', 0), ('ft', 0), ('p_N', 0.5e-3), ('p_E', 0.05e-3)):
-        ts[key] = [value] * 24 + ts[key]
+        ts[key] = [value] * 48 + ts[key]
     assert any(1 < c < C_MAX - 1 for c in solve(request))
 
 

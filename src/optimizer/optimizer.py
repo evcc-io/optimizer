@@ -222,8 +222,8 @@ PEAK_SIDE_VARIABLES = {
 
 
 # Seconds of the horizon in which c_imp_fixed applies. Later steps are replanned before they run, and 24 h
-# cost 22 of 62 captured requests their optimality proof
-GRID_ON_OFF_WINDOW = 6 * 3600
+# cost 31 of 118 captured requests their optimality proof
+GRID_ON_OFF_WINDOW = 12 * 3600
 
 
 @dataclass

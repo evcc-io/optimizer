@@ -138,7 +138,7 @@ type BatteryConfig struct {
 	// but takes no power setpoint.
 	//   - True: the battery charges from the grid at c_max_imp (c_max if unset) or not at all.
 	//     Only the time step in which it reaches s_max may charge less. Surplus left after
-	//     the household load still charges at any power. Applies to the first 6 hours of the
+	//     the household load still charges at any power. Applies to the first 12 hours of the
 	//     horizon, later steps may charge at any power. Only applies with charge_from_grid.
 	//   - False: (default) the battery charges from the grid at any power up to c_max_imp.
 	CImpFixed bool `json:"c_imp_fixed,omitempty"`
