@@ -281,6 +281,7 @@ class TimeSeriesData:
     ft: List[float]  # Forecasted production [Wh]
     p_N: List[float]  # Import prices [currency unit/Wh]
     p_E: List[float]  # Export prices [currency unit/Wh]
+    ft_min: Optional[List[float]] = None  # Lowest production curtailment can reach [Wh], None if solar cannot be curtailed
 
 
 @dataclass
@@ -500,6 +501,11 @@ class Optimizer:
                                         for t in self.time_steps] for i in range(len(self.batteries))]
         self.variables['s_min_pen'] = [[self.problem.add_variable(f"s_min_pen_{i}_{t}", lowBound=0)
                                         for t in self.time_steps] for i in range(len(self.batteries))]
+
+        # Solar production after curtailment [Wh]. Without ft_min production is fixed at the forecast
+        if self.time_series.ft_min is not None:
+            self.variables['f'] = [self.problem.add_variable(f"f_{t}", lowBound=min(self.time_series.ft_min[t], self.time_series.ft[t]),
+                                                             upBound=self.time_series.ft[t]) for t in self.time_steps]
 
         # Grid import/export variables [Wh]
         self.variables['n'] = [self.problem.add_variable(f"n_{t}", lowBound=0) for t in self.time_steps]
@@ -732,6 +738,10 @@ class Optimizer:
                 for t in self.time_steps:
                     preference += - self.variables['n'][t] * self.min_import_price * 5e-6 * (self.T - t)
 
+        # curtailment is money neutral where export pays nothing, keep the solar then
+        if 'f' in self.variables:
+            preference += pulp.lpSum(self.variables['f']) * self.penalty_base * 1e-6
+
         # charging and discharging priorities
         for i, bat in enumerate(self.batteries):
             for t in self.time_steps:
@@ -785,7 +795,7 @@ class Optimizer:
                 e_grid_exp = self.variables['e'][t]+self.variables['e_exp_lim_exc'][t]
 
             self.problem += (battery_net_discharge
-                             + self.time_series.ft[t]
+                             + self.solar(t)
                              + e_grid_imp
                              == e_grid_exp
                              + self.time_series.gt[t])
@@ -1697,7 +1707,9 @@ class Optimizer:
                 'grid_export': e_grid_export,
                 'flow_direction': [],
                 'grid_import_overshoot': e_grid_imp_overshoot,
-                'grid_export_overshoot': e_grid_exp_overshoot
+                'grid_export_overshoot': e_grid_exp_overshoot,
+                'solar_curtailed': [max(self.time_series.ft[t] - pulp.value(self.variables['f'][t]), 0.)
+                                    for t in self.time_steps] if 'f' in self.variables else []
             }
 
             # Extract battery results
@@ -1730,8 +1742,13 @@ class Optimizer:
                 'grid_export': [],
                 'flow_direction': [],
                 'grid_import_overshoot': [],
-                'grid_export_overshoot': []
+                'grid_export_overshoot': [],
+                'solar_curtailed': []
             }
+
+    def solar(self, t: int):
+        """Solar production of step t [Wh], the curtailment variable where solar can be curtailed."""
+        return self.variables['f'][t] if 'f' in self.variables else self.time_series.ft[t]
 
     def get_clean_objective_value(self):
         '''

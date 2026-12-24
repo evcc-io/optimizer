@@ -47,7 +47,7 @@ def build(case):
             c_min=bat['c_min'], c_max=bat['c_max'], d_max=bat['d_max'], p_a=bat['p_a'],
             c_priority=bat.get('c_priority', 0)) for bat in request['batteries']],
         time_series=TimeSeriesData(dt=series['dt'], gt=series['gt'], ft=series['ft'],
-                                   p_N=series['p_N'], p_E=series['p_E']),
+                                   p_N=series['p_N'], p_E=series['p_E'], ft_min=series.get('ft_min')),
         eta_c=request.get('eta_c', 0.95), eta_d=request.get('eta_d', 0.95), M=1e6)
 
 
