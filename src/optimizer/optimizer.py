@@ -1,12 +1,9 @@
 import heapq
 import os
-import re
-import subprocess
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import cache
 from math import ceil, floor, isfinite
 from tempfile import TemporaryDirectory
 from typing import Dict, List, Optional
@@ -301,19 +298,6 @@ HEDGE_TIE_DISCOUNT = 1e-3
 # seconds the worst case looks back. The schedule is replanned long before a day has passed, so an
 # older forecast error is behind it, and counting from the horizon start grows the reserve day by day
 HEDGE_WINDOW = 86400
-
-
-@cache
-def cbc_takes_mip_start(path: str) -> bool:
-    """Whether the CBC binary at path handles a MIP start on a maximization model.
-
-    Before 2.10.13 CBC set the cutoff of a MIP start with the sign of a minimization (Cbc bc74ac62).
-    On this model that returned a worse schedule as proven optimal, or declared it infeasible over a
-    cost bound the start satisfies. The image ships 2.10.13 on amd64 and Debian's 2.10.12 on arm64.
-    """
-    banner = subprocess.run([path], input='', capture_output=True, text=True, timeout=10, check=False).stdout
-    version = re.search(r'Version: (\d+)\.(\d+)\.(\d+)', banner)
-    return version is not None and tuple(map(int, version.groups())) >= (2, 10, 13)
 
 
 class Optimizer:
@@ -1139,13 +1123,11 @@ class Optimizer:
                                                     types.kCallbackIpmInterrupt])
             return pulp.HiGHS(msg=False, threads=self.settings.num_threads, **options)
 
-        # pulp resolves the binary unless one is configured: a cbc on PATH, the 2.10 release build
+        # pulp resolves the binary unless one is configured: a cbc on PATH, the 3.0 release build
         # the image installs. The cbcbox wheel of the pulp cbc extra is deliberately not used, its
         # devel build solves the captured requests 1.5 to 3 times slower.
         solver = pulp.COIN_CMD(path=self.settings.cbc_path, msg=0, threads=self.settings.num_threads, **options)
         solver.tmpDir = tmpdir
-        if options.get('warmStart') and not cbc_takes_mip_start(solver.path):
-            del solver.optionsDict['warmStart']
         return solver
 
     def _solve(self, solver) -> pulp.LpSolveStats:
@@ -1538,11 +1520,8 @@ class Optimizer:
                 probe_failed = True
                 probe = 0
 
-        # CBC's root cuts have proven feasible models infeasible, so its verdict only stands where the
-        # split has no other solver to ask. HiGHS confirms a real one in 0.01 s.
-        infeasible = (self.stats if probe != 0 and self.stats.status == pulp.LpSolveStatus.Infeasible
-                      and not self.stats.has_solution else None)
-        if infeasible and self.settings.solver != 'hybrid':
+        # an infeasible model stays infeasible on the split, which would only spend the cost stage on it
+        if probe != 0 and self.stats.status == pulp.LpSolveStatus.Infeasible and not self.stats.has_solution:
             self.solve_path = 'joint'
             self.preference_stage = 'not needed'
             return
@@ -1587,9 +1566,6 @@ class Optimizer:
             self.stats, values = fallback
             for var, value in values.items():
                 var.varValue = value
-        elif infeasible:
-            # HiGHS answers some infeasible models Not Solved, so the probe's status is the one reported
-            self.stats = infeasible
         elif self.stats.has_solution:
             # a status with no schedule behind it, see _is_feasible
             self.stats = replace(self.stats, has_solution=False)
