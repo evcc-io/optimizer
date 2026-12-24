@@ -322,6 +322,28 @@ components:
           minimum: 0
           description: Maximum charge power in W
           example: 11000
+        c_max_imp:
+          type: number
+          minimum: 0
+          description: |
+            Maximum power in W the battery charges from the grid, for example what a grid
+            connection or inverter allows for grid charging. It caps the grid share only: surplus
+            left after the household load charges on top, so 2 kW surplus with a 3 kW cap charges
+            5 kW. Batteries with a cap share that surplus. Steps that export keep c_max. Defaults
+            to c_max. Only applies with charge_from_grid, and c_min must not exceed it.
+          example: 5000
+        c_imp_fixed:
+          type: boolean
+          default: false
+          description: |
+            Whether grid charging is on/off, for a battery that can be switched to forced charging
+            but takes no power setpoint.
+              - True: the battery charges from the grid at c_max_imp (c_max if unset) or not at all.
+                Only the time step in which it reaches s_max may charge less. Surplus left after
+                the household load still charges at any power. Applies to the first 12 hours of the
+                horizon, later steps may charge at any power. Only applies with charge_from_grid.
+              - False: (default) the battery charges from the grid at any power up to c_max_imp.
+          example: true
         c_active:
           type: boolean
           default: false
@@ -331,6 +353,20 @@ components:
                 start and interrupting it costs one.
               - False: (default) the device is idle and any charging starts a new session.
           example: true
+        eta_c:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+          description: Charging efficiency of this battery (0 to 1), defaults to the request eta_c
+          example: 0.95
+        eta_d:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+          description: Discharging efficiency of this battery (0 to 1), defaults to the request eta_d
+          example: 0.95
         d_max:
           type: number
           minimum: 0

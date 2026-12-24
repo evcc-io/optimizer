@@ -134,8 +134,24 @@ type BatteryConfig struct {
 	//   - False: (default) the device is idle and any charging starts a new session.
 	CActive bool `json:"c_active,omitempty"`
 
+	// CImpFixed Whether grid charging is on/off, for a battery that can be switched to forced charging
+	// but takes no power setpoint.
+	//   - True: the battery charges from the grid at c_max_imp (c_max if unset) or not at all.
+	//     Only the time step in which it reaches s_max may charge less. Surplus left after
+	//     the household load still charges at any power. Applies to the first 12 hours of the
+	//     horizon, later steps may charge at any power. Only applies with charge_from_grid.
+	//   - False: (default) the battery charges from the grid at any power up to c_max_imp.
+	CImpFixed bool `json:"c_imp_fixed,omitempty"`
+
 	// CMax Maximum charge power in W
 	CMax float32 `json:"c_max"`
+
+	// CMaxImp Maximum power in W the battery charges from the grid, for example what a grid
+	// connection or inverter allows for grid charging. It caps the grid share only: surplus
+	// left after the household load charges on top, so 2 kW surplus with a 3 kW cap charges
+	// 5 kW. Batteries with a cap share that surplus. Steps that export keep c_max. Defaults
+	// to c_max. Only applies with charge_from_grid, and c_min must not exceed it.
+	CMaxImp float32 `json:"c_max_imp,omitempty"`
 
 	// CMin Minimum charge power in W
 	CMin float32 `json:"c_min"`
@@ -157,6 +173,12 @@ type BatteryConfig struct {
 	//     subject to the optimization.
 	//   - False: (default) The battery cannot be discharged while power is exported to the grid.
 	DischargeToGrid bool `json:"discharge_to_grid,omitempty"`
+
+	// EtaC Charging efficiency of this battery (0 to 1), defaults to the request eta_c
+	EtaC float32 `json:"eta_c,omitempty"`
+
+	// EtaD Discharging efficiency of this battery (0 to 1), defaults to the request eta_d
+	EtaD float32 `json:"eta_d,omitempty"`
 
 	// PA Monetary value of the stored energy per Wh at end of time horizon
 	PA float32 `json:"p_a"`

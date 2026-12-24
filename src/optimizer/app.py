@@ -194,10 +194,14 @@ battery_config_model = api.model('BatteryConfig', {
     's_cap': fields.List(fields.Float, required=False, description='Maximum state of charge at each time step where below s_max (Wh), 0 for none'),
     'c_min': fields.Float(required=True, min=0, description='Minimum charge power (W)'),
     'c_max': fields.Float(required=True, min=0, description='Maximum charge power (W)'),
+    'c_max_imp': fields.Float(required=False, min=0, description='Maximum charge power (W) from the grid, surplus charges on top, defaults to c_max'),
+    'c_imp_fixed': fields.Boolean(required=False, description='Whether grid charging is on/off at c_max_imp instead of any power up to it'),
     'c_active': fields.Boolean(required=False, description='Whether the device is charging at the start of the time horizon.'),
     'd_max': fields.Float(required=True, min=0, description='Maximum discharge power (W)'),
     'p_a': fields.Float(required=True, description='Monetary value per Wh at end of the optimization horizon'),
-    'c_priority': fields.Integer(required=False, description='Charging and discharging priority compared to other batteries. 2 = highest priority.')
+    'c_priority': fields.Integer(required=False, description='Charging and discharging priority compared to other batteries. 2 = highest priority.'),
+    'eta_c': fields.Float(required=False, exclusiveMin=0, max=1, example=0.95, description='Charging efficiency, defaults to the request eta_c'),
+    'eta_d': fields.Float(required=False, exclusiveMin=0, max=1, example=0.95, description='Discharging efficiency, defaults to the request eta_d'),
 })
 
 # 100 MWh per step, far above any site evcc serves
@@ -274,7 +278,7 @@ optimization_result_model = api.model('OptimizationResult', {
 class OptimizeCharging(Resource):
     @api.expect(optimization_input_model, validate=True)
     @api.marshal_with(optimization_result_model)
-    def post(self):
+    def post(self):  # noqa: PLR0915
         """
         Optimize EV charging schedule using MILP
 
@@ -316,10 +320,14 @@ class OptimizeCharging(Resource):
                     s_cap=bat_data.get('s_cap'),
                     c_min=bat_data['c_min'],
                     c_max=bat_data['c_max'],
+                    c_max_imp=bat_data.get('c_max_imp'),
+                    c_imp_fixed=bat_data.get('c_imp_fixed', False),
                     c_active=bat_data.get('c_active', False),
                     d_max=bat_data['d_max'],
                     p_a=bat_data['p_a'],
                     c_priority=bat_data.get('c_priority', 0),
+                    eta_c=bat_data.get('eta_c'),
+                    eta_d=bat_data.get('eta_d'),
                 ))
 
             circuits = [CircuitConfig(p_max=c['p_max'], batteries=c['batteries']) for c in data.get('circuits', [])]
@@ -372,6 +380,9 @@ class OptimizeCharging(Resource):
                 if bat.c_min > bat.c_max:
                     api.abort(400, "Minimum charge power must not exceed maximum charge power",
                               details={f'batteries.{i}.c_min': f'{bat.c_min} exceeds c_max {bat.c_max}'})
+                if bat.charge_from_grid and bat.c_max_imp is not None and bat.c_min > bat.c_max_imp:
+                    api.abort(400, "Minimum charge power must not exceed maximum charge power while importing",
+                              details={f'batteries.{i}.c_min': f'{bat.c_min} exceeds c_max_imp {bat.c_max_imp}'})
                 if bat.s_initial > bat.s_capacity:
                     api.abort(400, "Initial state of charge must not exceed capacity",
                               details={f'batteries.{i}.s_initial': f'{bat.s_initial} exceeds s_capacity {bat.s_capacity}'})

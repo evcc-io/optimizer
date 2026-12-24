@@ -24,6 +24,11 @@ def test_digest_describes_batteries_and_lists_every_step(payload):
     assert 'today 10:30 | 15 | 10.0 | 10.0 | 0.0 | 0.2 | 1.5/0.0 | 1.2/0.0/57' in text
     assert text.endswith('today 11:00 | 60 | 20.0 | 10.0 | 2.0 | 1.0 | 0.0/1.0 | 0.0/0.0/70')
 
+    payload['req']['batteries'][0]['c_max_imp'] = 3000
+    assert 'may charge from the grid with up to 3.0 kW, does not discharge into the grid' in explain.digest(payload)
+    payload['req']['batteries'][0]['c_max_imp'] = 0
+    assert 'may charge from the grid with up to 0.0 kW' in explain.digest(payload)
+
     payload['details']['batteryDetails'] = []
     assert 'home battery "home battery 1": capacity 10.0 kWh' in explain.digest(payload)
 
