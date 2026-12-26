@@ -291,20 +291,43 @@ def digest(payload):
 
 
 def chat(settings, messages):
-    """One chat completion against the Azure OpenAI v1 API. Returns the text and the usage."""
+    """One chat completion against the configured chat API. Returns the text and the usage.
+
+    Azure OpenAI (endpoint host ending in openai.azure.com) uses the api-key header and
+    prompt caching; any other OpenAI-compatible endpoint (OpenRouter, OpenAI, a local
+    gateway) uses Bearer auth. The generic openai_* settings take precedence over the
+    azure_openai_* ones, so a self-hosted optimizer can point explanations at any
+    OpenAI-compatible API without code changes.
+    """
+    endpoint = (getattr(settings, 'openai_endpoint', None) or settings.azure_openai_endpoint or '').rstrip('/')
+    key = getattr(settings, 'openai_key', None) or settings.azure_openai_key
+    model = getattr(settings, 'openai_model', None) or settings.azure_openai_deployment
+    azure = endpoint.endswith('openai.azure.com') or '/openai.azure.com/' in endpoint
+
     body = {
-        'model': settings.azure_openai_deployment,
+        'model': model,
         'messages': messages,
         # the plan is a table to read, not a puzzle: low effort answers in a few seconds
         'reasoning_effort': 'low',
         'max_completion_tokens': 1500,
-        # the system prompt is the same for every request: keep it cached across the day, not just 5 minutes
-        'prompt_cache_retention': '24h',
     }
+    if azure:
+        # the system prompt is the same for every request: keep it cached across the day, not just 5 minutes
+        body['prompt_cache_retention'] = '24h'
+        path = '/openai/v1/chat/completions'
+        headers = {'Content-Type': 'application/json', 'api-key': key}
+    else:
+        path = '/chat/completions'
+        headers = {
+            'Content-Type': 'application/json',
+            'Authorization': f'Bearer {key}',
+            'HTTP-Referer': 'https://evcc.io',
+            'X-Title': 'evcc optimizer explain',
+        }
     request = urllib.request.Request(
-        settings.azure_openai_endpoint.rstrip('/') + '/openai/v1/chat/completions',
+        endpoint + path,
         data=json.dumps(body).encode(),
-        headers={'Content-Type': 'application/json', 'api-key': settings.azure_openai_key},
+        headers=headers,
         method='POST',
     )
     try:

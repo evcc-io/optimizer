@@ -487,7 +487,8 @@ class ExplainPlan(Resource):
 
         Renders the plan as text and asks a chat model why it looks the way it does.
         """
-        if not settings.azure_openai_endpoint or not settings.azure_openai_key:
+        if not ((settings.openai_endpoint and settings.openai_key) or
+                (settings.azure_openai_endpoint and settings.azure_openai_key)):
             api.abort(503, "Plan explanations are not configured")
 
         data = plan_payload()

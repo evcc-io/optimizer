@@ -156,6 +156,79 @@ def test_explain_requires_the_plan_status(payload, configured):
     assert response.json['message'] == 'res.status is a required property'
 
 
+def test_chat_azure_uses_api_key_header_and_prompt_cache(monkeypatch):
+    seen = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{}'
+
+    def fake_urlopen(request, timeout=None):
+        seen['url'] = request.full_url
+        seen['headers'] = dict(request.header_items())
+        seen['body'] = __import__('json').loads(request.data)
+        return FakeResponse()
+
+    monkeypatch.setattr(explain.urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(settings, 'azure_openai_endpoint', 'https://example.openai.azure.com/')
+    monkeypatch.setattr(settings, 'azure_openai_key', 'azure-key')
+    monkeypatch.setattr(settings, 'azure_openai_deployment', 'gpt-6.1-sol')
+    monkeypatch.setattr(settings, 'openai_endpoint', None)
+    monkeypatch.setattr(settings, 'openai_key', None)
+    monkeypatch.setattr(settings, 'openai_model', None)
+
+    try:
+        explain.chat(settings, [{'role': 'user', 'content': 'hi'}])
+    except explain.ExplainError:
+        pass  # empty fake response has no choices; the request shape is what matters
+
+    assert seen['url'] == 'https://example.openai.azure.com/openai/v1/chat/completions'
+    assert seen['headers'].get('Api-key') == 'azure-key'
+    assert seen['body']['model'] == 'gpt-6.1-sol'
+    assert seen['body']['prompt_cache_retention'] == '24h'
+
+
+def test_chat_openai_compatible_uses_bearer_auth(monkeypatch):
+    seen = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{}'
+
+    def fake_urlopen(request, timeout=None):
+        seen['url'] = request.full_url
+        seen['headers'] = dict(request.header_items())
+        seen['body'] = __import__('json').loads(request.data)
+        return FakeResponse()
+
+    monkeypatch.setattr(explain.urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(settings, 'openai_endpoint', 'https://openrouter.ai/api/v1')
+    monkeypatch.setattr(settings, 'openai_key', 'sk-or-test')
+    monkeypatch.setattr(settings, 'openai_model', 'meta/muse-ember-1.1')
+
+    try:
+        explain.chat(settings, [{'role': 'user', 'content': 'hi'}])
+    except explain.ExplainError:
+        pass
+
+    assert seen['url'] == 'https://openrouter.ai/api/v1/chat/completions'
+    assert seen['headers'].get('Authorization') == 'Bearer sk-or-test'
+    assert seen['body']['model'] == 'meta/muse-ember-1.1'
+    assert 'prompt_cache_retention' not in seen['body']
+
+
 def test_explain_unconfigured_is_503(payload):
     response = app.test_client().post('/optimize/explain', json=payload)
 
