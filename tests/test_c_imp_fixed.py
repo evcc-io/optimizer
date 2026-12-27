@@ -1,4 +1,5 @@
 import copy
+import json
 
 import pytest
 
@@ -83,3 +84,17 @@ def test_own_efficiency():
     request['batteries'][0].update(eta_c=0.9, eta_d=0.9)
     request['uncertainty'] = {'budget': 4, 'ft_dev': 0.1, 'gt_dev': 0.4}
     assert solve(request)[:4] == pytest.approx([C_MAX, C_MAX, 0, 0], abs=1)
+
+
+@pytest.mark.parametrize('battery, expected', [
+    ({}, True),
+    ({'c_imp_fixed': False}, False),
+    ({'charge_from_grid': False}, False),
+])
+def test_solve_line_tells_whether_the_flag_applies(battery, expected, capsys):
+    request = copy.deepcopy(REQUEST)
+    request['batteries'][0].update(battery)
+    # the line is printed once the response is closed
+    app.test_client().post('/optimize/charge-schedule', json=request).close()
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith('{"solve"'))
+    assert json.loads(line)['solve']['c_imp_fixed'] is expected
