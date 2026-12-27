@@ -298,8 +298,8 @@ def chat(settings, messages):
         # the plan is a table to read, not a puzzle: low effort answers in a few seconds
         'reasoning_effort': 'low',
         'max_completion_tokens': 1500,
-        # the system prompt is the same for every request: keep it cached across the day, not just 5 minutes
-        'prompt_cache_retention': '24h',
+        # cache writes cost 1.25x input: only write what a message marks, never the plan, it differs per request
+        'prompt_cache_options': {'mode': 'explicit'},
     }
     request = urllib.request.Request(
         settings.azure_openai_endpoint.rstrip('/') + '/openai/v1/chat/completions',
@@ -326,7 +326,10 @@ def explain(payload, settings):
     """Explain a plan in the payload's language. Returns the markdown text and the token usage."""
     language = payload.get('language') or 'en'
     messages = [
-        {'role': 'system', 'content': f'{SYSTEM_PROMPT}\nAnswer in the language with IETF tag {language}.'},
+        {'role': 'system', 'content': [
+            {'type': 'text', 'text': SYSTEM_PROMPT, 'prompt_cache_breakpoint': {'mode': 'explicit'}},
+            {'type': 'text', 'text': f'\nAnswer in the language with IETF tag {language}.'},
+        ]},
         {'role': 'user', 'content': f'Explain this plan.\n\n{digest(payload)}'},
     ]
     text, usage = chat(settings, messages)

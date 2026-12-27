@@ -105,7 +105,13 @@ def test_explain_relays_the_digest_in_the_requested_language(payload, configured
     assert response.status_code == 200, response.json
     assert response.json['explanation'] == 'Because the price drops at 10:30.'
     system, user = seen['messages']
-    assert system['content'] == explain.SYSTEM_PROMPT + '\nAnswer in the language with IETF tag de.'
+    prompt, answer_language = system['content']
+    assert prompt['text'] == explain.SYSTEM_PROMPT
+    assert answer_language['text'] == '\nAnswer in the language with IETF tag de.'
+    # only the shared prompt is written to the cache, not the language and the plan
+    assert 'prompt_cache_breakpoint' in prompt
+    assert 'prompt_cache_breakpoint' not in answer_language
+    assert isinstance(user['content'], str)
     assert 'today 10:00 | 15 | 30.0' in user['content']
     assert '"tokens": 42' in capsys.readouterr().out
 
@@ -115,7 +121,7 @@ def test_explain_asks_for_the_language(payload, configured, monkeypatch, languag
     seen = {}
 
     def fake_chat(_settings, messages):
-        seen['system'] = messages[0]['content']
+        seen['system'] = messages[0]['content'][1]['text']
         return 'ok', {}
 
     monkeypatch.setattr(explain, 'chat', fake_chat)
