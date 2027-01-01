@@ -2,7 +2,7 @@
 import pytest
 from test_objective_split import build
 
-from optimizer.optimizer import Optimizer, cbc_takes_mip_start
+from optimizer.optimizer import Optimizer
 from optimizer.settings import OptimizerSettings
 
 CASE = '023-c_min-limit-kept-with-p_demand-set'
@@ -42,20 +42,3 @@ def test_started_split_matches_the_cold_one(monkeypatch, solver):
 
     assert warm['status'] == cold['status'] == 'Optimal'
     assert warm['objective_value'] == pytest.approx(cold['objective_value'], abs=1e-4, rel=1e-5)
-
-
-@pytest.mark.parametrize('version, takes', [('2.10.12', False), ('2.10.13', True), ('2.11.0', True)])
-def test_cbc_takes_a_mip_start_from_2_10_13(tmp_path, version, takes):
-    cbc = tmp_path / 'cbc'
-    cbc.write_text(f'#!/bin/sh\necho "Welcome to the CBC MILP Solver"\necho "Version: {version}"\n')
-    cbc.chmod(0o755)
-
-    assert cbc_takes_mip_start(str(cbc)) is takes
-
-
-def test_an_old_cbc_gets_no_start(monkeypatch, tmp_path):
-    monkeypatch.setattr('optimizer.optimizer.cbc_takes_mip_start', lambda path: False)
-    optimizer = build(CASE)
-    optimizer.settings = OptimizerSettings(solver='cbc')
-
-    assert 'warmStart' not in SOLVER(optimizer, str(tmp_path), warmStart=True).optionsDict

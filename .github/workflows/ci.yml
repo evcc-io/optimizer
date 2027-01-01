@@ -21,11 +21,12 @@ jobs:
         run: uv run autopep8 --recursive --exit-code --diff . 
       - name: Lint
         run: uv run ruff check
-      # the same 2.10.13 release build the image runs, pulp 4 resolves it from PATH
+      # the same release build the image runs, pulp 4 resolves it from PATH
+      # TODO CBC 3.0: point at the release asset once it is published, the check fails until then
       - name: Install CBC
         run: |
           curl -sSL https://github.com/coin-or/Cbc/releases/download/releases%2F2.10.13/Cbc-releases.2.10.13-x86_64-ubuntu22-gcc1140-static.tar.gz \
             | sudo tar xz -C /usr/local ./bin/cbc
-          echo | cbc | grep -q 'Version: 2.10.13'
+          echo | cbc | grep -q 'CBC v3\.'
       - name: Test
         run: uv run pytest
