@@ -309,7 +309,7 @@ def cbc_takes_mip_start(path: str) -> bool:
 
     Before 2.10.13 CBC set the cutoff of a MIP start with the sign of a minimization (Cbc bc74ac62).
     On this model that returned a worse schedule as proven optimal, or declared it infeasible over a
-    cost bound the start satisfies. The image ships 2.10.13 on amd64 and Debian's 2.10.12 on arm64.
+    cost bound the start satisfies. The image ships 2.10.14 on amd64 and Debian's 2.10.12 on arm64.
     """
     banner = subprocess.run([path], input='', capture_output=True, text=True, timeout=10, check=False).stdout
     version = re.search(r'Version: (\d+)\.(\d+)\.(\d+)', banner)
