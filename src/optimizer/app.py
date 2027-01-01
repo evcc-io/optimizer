@@ -427,6 +427,7 @@ class OptimizeCharging(Resource):
                 "cost_stage_gap": money(optimizer.cost_stage_gap),
                 "status": result.get('status'),
                 "steps": optimizer.T,
+                "c_imp_fixed": any(bat.grid_on_off for bat in batteries),
             }
             started, solved = g.started, time.perf_counter()
 

@@ -20,7 +20,8 @@ def test_digest_describes_batteries_and_lists_every_step(payload):
     assert 'Prices in ct/kWh' in text
     assert 'objective' not in text
     assert ('home battery "Home battery": capacity 10.0 kWh, now 50% (5.0 kWh), kept between 0% and 100%, charges up to 5.0 kW, '
-            'discharges up to 5.0 kW, may charge from the grid, does not discharge into the grid') in text
+            'discharges up to 5.0 kW, may charge from the grid, does not discharge into the grid, '
+            'energy left at the end of the plan is worth 20.0 per kWh') in text
     assert 'today 10:30 | 15 | 10.0 | 10.0 | 0.0 | 0.2 | 1.5/0.0 | 1.2/0.0/57' in text
     assert text.endswith('today 11:00 | 60 | 20.0 | 10.0 | 2.0 | 1.0 | 0.0/1.0 | 0.0/0.0/70')
 
@@ -105,7 +106,13 @@ def test_explain_relays_the_digest_in_the_requested_language(payload, configured
     assert response.status_code == 200, response.json
     assert response.json['explanation'] == 'Because the price drops at 10:30.'
     system, user = seen['messages']
-    assert system['content'] == explain.SYSTEM_PROMPT + '\nAnswer in the language with IETF tag de.'
+    prompt, answer_language = system['content']
+    assert prompt['text'] == explain.SYSTEM_PROMPT
+    assert answer_language['text'] == '\nAnswer in the language with IETF tag de.'
+    # only the shared prompt is written to the cache, not the language and the plan
+    assert 'prompt_cache_breakpoint' in prompt
+    assert 'prompt_cache_breakpoint' not in answer_language
+    assert isinstance(user['content'], str)
     assert 'today 10:00 | 15 | 30.0' in user['content']
     assert '"tokens": 42' in capsys.readouterr().out
 
@@ -115,7 +122,7 @@ def test_explain_asks_for_the_language(payload, configured, monkeypatch, languag
     seen = {}
 
     def fake_chat(_settings, messages):
-        seen['system'] = messages[0]['content']
+        seen['system'] = messages[0]['content'][1]['text']
         return 'ok', {}
 
     monkeypatch.setattr(explain, 'chat', fake_chat)
