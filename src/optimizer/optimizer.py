@@ -435,6 +435,7 @@ class Optimizer:
         self.problem = pulp.LpProblem("EV_Charging_Optimization", pulp.LpMaximize)
 
         self._setup_variables()
+        self._setup_solar()
         self._setup_target_function()
         self._add_energy_balance_constraints()
         self._add_battery_constraints()
@@ -501,11 +502,6 @@ class Optimizer:
                                         for t in self.time_steps] for i in range(len(self.batteries))]
         self.variables['s_min_pen'] = [[self.problem.add_variable(f"s_min_pen_{i}_{t}", lowBound=0)
                                         for t in self.time_steps] for i in range(len(self.batteries))]
-
-        # Solar production after curtailment [Wh]. Without ft_min production is fixed at the forecast
-        if self.time_series.ft_min is not None:
-            self.variables['f'] = [self.problem.add_variable(f"f_{t}", lowBound=min(self.time_series.ft_min[t], self.time_series.ft[t]),
-                                                             upBound=self.time_series.ft[t]) for t in self.time_steps]
 
         # Grid import/export variables [Wh]
         self.variables['n'] = [self.problem.add_variable(f"n_{t}", lowBound=0) for t in self.time_steps]
@@ -576,6 +572,12 @@ class Optimizer:
             self.variables['u_imp_sum'] = [self.problem.add_variable(f"u_imp_sum_{t}", lowBound=0) for t in self.time_steps]
             self.variables['u_chg'] = [self.problem.add_variable(f"u_chg_{t}", lowBound=0) for t in self.time_steps]
             self.variables['u_res'] = [self.problem.add_variable(f"u_res_{t}", lowBound=0) for t in self.time_steps]
+
+    def _setup_solar(self):
+        """Solar production after curtailment [Wh]. Without ft_min production is fixed at the forecast."""
+        if self.time_series.ft_min is not None:
+            self.variables['f'] = [self.problem.add_variable(f"f_{t}", lowBound=min(self.time_series.ft_min[t], self.time_series.ft[t]),
+                                                             upBound=self.time_series.ft[t]) for t in self.time_steps]
 
     def _setup_grid_on_off(self):
         """Binaries of on/off grid charging: z_g is 1 while grid charging, z_full only in steps that end at s_max or the cap below it."""
