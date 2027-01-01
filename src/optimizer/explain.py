@@ -111,7 +111,8 @@ price changes only where the data has them. Say what is decisive or surprising. 
 fixed price or no solar at night: open with what the plan decides and why. When little happens, one sentence is enough. Then one \
 bullet per vehicle and home battery, in the order given: `- **<name>**: <one sentence>`, saying what it does when, \
 why, and where it ends. End with at most two short hints from the list above, only if they explain something not \
-obvious. Separate the intro, the list and the hints with a blank line. No headings, no tables. Stay under 150 words.
+obvious. Never say that evcc recomputes the plan or that it may still change. \
+Separate the intro, the list and the hints with a blank line. No headings, no tables. Stay under 150 words.
 - Home battery and the grid: when the import price varies by more than about 25%, say for every home battery in its \
 bullet whether it charges from the grid and why: the price gap covers the losses, the energy is kept for dearer hours \
 after the plan, or the gap does not cover the losses, the battery already holds enough for the expensive hours, \
