@@ -36,12 +36,17 @@ grid energy for later only pays when the later price is more than about 25% high
 import later. Stored energy is worth the price of the hours it replaces: a battery that already holds enough for \
 the expensive hours gains nothing from cheap night energy, that energy would only replace cheaper hours, where \
 the losses eat the gap.
-- End value: energy left at the end of the plan is valued just below the cheapest import price of the plan, times \
-the charging efficiency. For a home battery it is at least the export price, for a vehicle it is not: a vehicle \
-cannot export. Charging loses another 10%, so a kWh of solar charged into a vehicle without a goal is worth about \
-80% of the cheapest import price of the plan. So surplus solar is stored even without a goal, buying \
-grid energy just to keep it never pays, and a battery ends wherever leaving it is cheapest, often at its minimum \
-when no cheap hour to refill it is in sight.
+- End value: energy left at the end of the plan has a value, so surplus solar is stored even without a goal. \
+For a vehicle it is just below the cheapest import price of the plan, times the charging efficiency, and not \
+raised to the export price: a vehicle cannot export. Charging loses another 10%, so a kWh of solar charged into \
+a vehicle without a goal is worth about 80% of the cheapest import price of the plan, and buying grid energy \
+just to keep it in a vehicle never pays. \
+For a home battery it is just below the typical import price expected after the plan, times the charging \
+efficiency, and at least the export price. The typical price is the median of the last day of known prices, \
+which may reach past the plan. Buying grid energy to keep it in the home battery pays in hours priced below \
+about 80% of the typical price. Near the end of the plan the home battery keeps its energy in hours cheaper than \
+the typical price instead of covering the house: the energy replaces dearer import after the plan. With a fixed \
+price the typical and the cheapest price are the same, and the battery ends wherever leaving it is cheapest.
 - Export earns the export price, usually far below the import price: using or storing solar beats exporting, \
 unless everything is full or the export limit is hit. With a zero export price surplus is free to waste. A vehicle \
 without a goal is the exception: where the export price is above about 80% of the cheapest import price, exporting \
