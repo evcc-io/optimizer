@@ -20,7 +20,8 @@ def test_digest_describes_batteries_and_lists_every_step(payload):
     assert 'Prices in ct/kWh' in text
     assert 'objective' not in text
     assert ('home battery "Home battery": capacity 10.0 kWh, now 50% (5.0 kWh), kept between 0% and 100%, charges up to 5.0 kW, '
-            'discharges up to 5.0 kW, may charge from the grid, does not discharge into the grid') in text
+            'discharges up to 5.0 kW, may charge from the grid, does not discharge into the grid, '
+            'energy left at the end of the plan is worth 20.0 per kWh') in text
     assert 'today 10:30 | 15 | 10.0 | 10.0 | 0.0 | 0.2 | 1.5/0.0 | 1.2/0.0/57' in text
     assert text.endswith('today 11:00 | 60 | 20.0 | 10.0 | 2.0 | 1.0 | 0.0/1.0 | 0.0/0.0/70')
 
