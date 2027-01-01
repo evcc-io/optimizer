@@ -467,16 +467,25 @@ components:
           type: array
           items:
             type: number
-            minimum: 0
-          description: Grid import price per Wh at each time step (currency units/Wh)
+          description: Grid import price per Wh at each time step (currency units/Wh), negative where drawing from the grid pays
           example: [0.30, 0.25, 0.20, 0.22, 0.28, 0.32]
         p_E:
           type: array
           items:
             type: number
-            minimum: 0
-          description: Grid export remuneration per Wh at each time step (currency units/Wh)
+          description: Grid export remuneration per Wh at each time step (currency units/Wh), negative where feeding in costs
           example: [0.15, 0.12, 0.10, 0.11, 0.14, 0.16]
+        ft_min:
+          type: array
+          items:
+            type: number
+            minimum: 0
+            maximum: 100000000
+          description: >-
+            Lowest solar generation curtailment can reach at each time step (Wh), 0 where all solar can be
+            switched off. A value above ft is taken as ft. Omitted, solar is fixed at the forecast. The
+            optimizer curtails only where that pays, for example at a negative import or export price.
+          example: [0, 0, 0, 0, 0, 0]
 
     Uncertainty:
       type: object
@@ -665,6 +674,13 @@ components:
             minimum: 0
           description: Energy not exported due to hitting the grid export power limit at each time step (Wh)
           example: [0, 0, 1000, 10, 0, 0]
+        solar_curtailed:
+          type: array
+          items:
+            type: number
+            minimum: 0
+          description: Solar generation curtailed at each time step (Wh), empty if the request has no ft_min
+          example: [0, 0, 3000, 0, 0, 0]
 
     ExplainInput:
       type: object
