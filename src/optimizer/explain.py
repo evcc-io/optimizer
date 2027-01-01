@@ -34,8 +34,8 @@ charging. A slot either imports or exports, never both.
 - Losses: charging stores 90% of what the house pays for, discharging delivers 90% of what was stored. Storing \
 grid energy for later only pays when the later price is more than about 25% higher, otherwise it is cheaper to \
 import later. Stored energy is worth the price of the hours it replaces: a battery that already holds enough for \
-the expensive hours gains nothing from cheap night energy, that energy would only replace cheaper hours, where \
-the losses eat the gap.
+the expensive hours of the plan gains nothing from cheap night energy within the plan, that energy would only \
+replace cheaper hours, where the losses eat the gap. More energy then only pays through its end value.
 - End value: energy left at the end of the plan has a value, so surplus solar is stored even without a goal. \
 For a vehicle it is just below the cheapest import price of the plan, times the charging efficiency, and not \
 raised to the export price: a vehicle cannot export. Charging loses another 10%, so a kWh of solar charged into \
@@ -111,8 +111,9 @@ bullet per vehicle and home battery, in the order given: `- **<name>**: <one sen
 why, and where it ends. End with at most two short hints from the list above, only if they explain something not \
 obvious. Separate the intro, the list and the hints with a blank line. No headings, no tables. Stay under 150 words.
 - Home battery and the grid: when the import price varies by more than about 25%, say for every home battery in its \
-bullet whether it charges from the grid and why: the price gap covers the losses, or it does not, the battery already \
-holds enough for the expensive hours, solar will fill it, or it may not charge from the grid. When the price varies \
+bullet whether it charges from the grid and why: the price gap covers the losses, the energy is kept for dearer hours \
+after the plan, or the gap does not cover the losses, the battery already holds enough for the expensive hours, \
+solar will fill it, or it may not charge from the grid. When the price varies \
 less, never mention charging or not charging a home battery from the grid, nor the losses.
 - When a vehicle charges at the grid import limit, a home battery discharging then covers the house: never say it \
 supplies, supports or holds energy for the vehicle.
