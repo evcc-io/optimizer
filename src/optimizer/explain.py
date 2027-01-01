@@ -14,7 +14,8 @@ A plan for a home with its vehicles and home batteries. Read from the data what 
 throughout, the grid price may be fixed or change over time, the export price may be zero. \
 It starts with the current time, how long the plan runs, the plan status, the price units, the grid limits and a \
 line per vehicle and home battery with everything known about it: capacity, charge level now, limits, power, \
-whether it may charge from the grid, its charging goal, late charging and times it must charge. Then a table with one row per \
+whether it may charge from the grid, its charging goal, late charging, times it must charge and what energy left at the end is worth. \
+Then a table with one row per \
 time slot: start time, length in minutes, import price, export price, solar forecast, household load forecast, \
 grid import/export, and per vehicle and home battery the energy charged/discharged and the charge level in % at \
 the end of the slot.
@@ -36,7 +37,8 @@ grid energy for later only pays when the later price is more than about 25% high
 import later. Stored energy is worth the price of the hours it replaces: a battery that already holds enough for \
 the expensive hours of the plan gains nothing from cheap night energy within the plan, that energy would only \
 replace cheaper hours, where the losses eat the gap. More energy then only pays through its end value.
-- End value: energy left at the end of the plan has a value, so surplus solar is stored even without a goal. \
+- End value: energy left at the end of the plan has a value, given in the line of each vehicle and home battery, \
+so surplus solar is stored even without a goal. \
 For a vehicle it is just below the cheapest import price of the plan, times the charging efficiency, and not \
 raised to the export price: a vehicle cannot export. Charging loses another 10%, so a kWh of solar charged into \
 a vehicle without a goal is worth about 80% of the cheapest import price of the plan, and buying grid energy \
@@ -203,7 +205,7 @@ def capacity_wh(bat, detail):
     return bat.get('s_capacity') or (detail['capacity'] * 1000 if detail.get('capacity') else bat['s_max']) or 1
 
 
-def battery_line(bat, detail, i, labels, capacity, charged=0):
+def battery_line(bat, detail, i, labels, capacity, price, charged=0):
     kind = 'vehicle' if detail.get('type') == 'vehicle' else 'home battery'
     name = detail.get('name') or ''
     # untitled ui-configured devices are named db:<id>
@@ -240,6 +242,8 @@ def battery_line(bat, detail, i, labels, capacity, charged=0):
               f'until {labels[t + 1]}, the rest charges after'
               for t, cap in enumerate(caps) if cap > 0 and at(caps, t + 1) != cap]
     facts += [f'must charge {run}' for run in ranges(bat.get('p_demand'), labels)]
+    if bat.get('p_a') is not None:
+        facts.append(f"energy left at the end of the plan is worth {price(bat['p_a'])} per kWh")
     return title, f'{kind} "{title}": ' + ', '.join(facts)
 
 
@@ -258,7 +262,7 @@ def digest(payload):
         capacities.append(capacity_wh(bat, detail))
         unknown.append(bool(detail.get('socUnknown')))
         charged = sum(at(res.get('batteries'), i, {}).get('charging_power') or [])
-        title, line = battery_line(bat, detail, i, labels, capacities[-1], charged)
+        title, line = battery_line(bat, detail, i, labels, capacities[-1], price, charged)
         titles.append(title)
         devices.append(line)
 
