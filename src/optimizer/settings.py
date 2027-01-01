@@ -43,9 +43,19 @@ class OptimizerSettings(BaseSettings):
                                                        "subject. Unset disables the dump")
     azure_openai_endpoint: str | None = Field(default=None,
                                               description="Azure OpenAI resource the plan explanations are generated with, such as "
-                                                          "https://name.openai.azure.com/. Unset disables /optimize/explain")
+                                                          "https://name.openai.azure.com/. Unset disables /optimize/explain unless "
+                                                          "openai_endpoint is set")
     azure_openai_deployment: str = Field(default="gpt-6.1-sol", description="Deployment name of the chat model behind /optimize/explain")
     azure_openai_key: str | None = Field(default=None, description="API key of the Azure OpenAI resource")
+    openai_endpoint: str | None = Field(default=None,
+                                        description="OpenAI-compatible API base URL for plan explanations, such as "
+                                                    "https://openrouter.ai/api/v1 or https://api.openai.com/v1. Takes precedence "
+                                                    "over azure_openai_endpoint. Unset disables /optimize/explain unless "
+                                                    "azure_openai_endpoint is set")
+    openai_key: str | None = Field(default=None, description="API key of the OpenAI-compatible API")
+    openai_model: str | None = Field(default=None,
+                                     description="Model name for the OpenAI-compatible API, such as meta/muse-ember-1.1 on "
+                                                 "OpenRouter. Falls back to azure_openai_deployment")
     feedback_table_endpoint: str | None = Field(default=None,
                                                 description="Azure table service the explanations and the votes on them are stored in, "
                                                             "such as https://name.table.core.windows.net, accessed with the managed identity. "
